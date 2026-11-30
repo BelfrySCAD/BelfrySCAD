@@ -235,10 +235,9 @@ def _parse_number(text: str):
 
 def _format_value(value: list) -> str:
     """Serialize an edited (nested list of numbers) value back to OpenSCAD
-    source, on Save. Plain recursive formatting -- always inline, no
-    width-aware line-wrapping (the C++ backend has no pretty-printer to
-    reach for that; still valid, still readable for the editable
-    Matrix/Affine/Path/Grid viewers' typical small dimensions). Number
+    source, on Save. Plain recursive formatting, always inline: the
+    editor wraps the lines it lands on afterwards, as Reformat Selection
+    would (`scad_format.wrap_replacement`, #1168). Number
     formatting mirrors debugger._fmt's own `f"{v:g}"` convention."""
     if isinstance(value, list):
         return "[" + ", ".join(_format_value(x) for x in value) + "]"
