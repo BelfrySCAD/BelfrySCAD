@@ -63,8 +63,8 @@ Requires every AST node to carry both its **source span** (file/line/col) and it
   reading it never finds it undefined. See `belfryscad/export_name.py` and
   `docs/rendering.md`. Not part of upstream OpenSCAD.
 - **Language extension — `render()` in expression position**: `obj = render() { cube(1); };`
-  builds its children's geometry, measures it, and returns an `object()` with `vertices`,
-  `faces`, `volume`, `area`, `genus`, `boundingbox` and `dim` — then **discards the geometry**
+  builds its children's geometry, measures it, and returns an `object()` with `_type = "geom"`
+  (evaluator ≥1.59.0), `vertices`, `faces`, `volume`, `area`, `genus`, `boundingbox` and `dim` — then **discards the geometry**
   (nothing is drawn). This is the only way a script can inspect its own geometry.
   `polyhedron()` and `polygon()` accept the object directly, and `polyhedron()` also takes
   BOSL2's `[vertices, faces]` 2-list, so the mesh round-trips in one call. Two consequences

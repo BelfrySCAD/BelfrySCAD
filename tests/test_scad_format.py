@@ -297,3 +297,26 @@ def test_trailing_whitespace_in_a_comment_is_not_a_changed_comment():
     from belfryscad.window.scad_format import _same_shape
     assert _same_shape("x = 1;  //   \n/* a  \n b */\n", "x = 1;  //\n/* a\n b */\n")
     assert not _same_shape("x = 1;  // a\n", "x = 1;  // b\n")
+
+
+def test_edit_as_save_wraps_a_long_path_instead_of_writing_one_line():
+    # #1168: the path editor saves its points on one line, so a path made
+    # foldable by Reformat Selection collapsed again on every save.
+    from belfryscad.window.scad_format import wrap_replacement
+    pts = "[" + ", ".join(f"[{i}, {i * 2.5:g}]" for i in range(30)) + "]"
+    src = "x = 1;\n  p = [\n    [0, 0], [1, 1]\n  ];\ny = 2;\n"
+    s, e = src.index("[\n"), src.index("];") + 1
+    rep, a, b = wrap_replacement(src, s, e, pts, 80, 2)
+    out = src[:a] + rep + src[b:]
+    lines = out.splitlines()
+    assert lines[0] == "x = 1;" and lines[1] == "  p = [" and lines[-1] == "y = 2;"
+    assert lines[-2] == "  ];" and len(lines) > 5
+    assert all(len(ln) <= 80 for ln in lines)
+    assert "".join(out.split()) == "".join((src[:s] + pts + src[e:]).split())
+
+
+def test_edit_as_save_leaves_a_short_value_inline():
+    from belfryscad.window.scad_format import wrap_replacement
+    src = "p = [[0, 0]];\n"
+    rep, a, b = wrap_replacement(src, 4, 12, "[[1, 2], [3, 4]]")
+    assert src[:a] + rep + src[b:] == "p = [[1, 2], [3, 4]];\n"

@@ -604,6 +604,22 @@ def _wrap_one_long_list(text: str, width: int, indent_size: int,
     return text[:start] + prefix + "\n" + "\n".join(lines) + "\n" + outer + suffix + text[end:]
 
 
+def wrap_replacement(text: str, start: int, end: int, new_text: str,
+                     width: int = WRAP_WIDTH, indent_size: int = 4) -> tuple[str, int, int]:
+    """`(replacement, s, e)` putting `new_text` in place of `text[start:end]`,
+    with the lines it lands on wrapped as Reformat Selection would wrap them.
+
+    For an "Edit as..." Save, whose editor writes its value on one line: a
+    path wrapped by Reformat came back as a single line on every save, and
+    no longer folded (#1168). Only those lines are touched, and a fragment
+    that does not parse on its own is left as it is."""
+    s = text.rfind("\n", 0, start) + 1
+    e = text.find("\n", end)
+    e = len(text) if e < 0 else e
+    lines = text[s:start] + new_text + text[end:e]
+    return _wrap_long_lists(lines, width, indent_size), s, e
+
+
 def _wrap_long_lists(text: str, width: int = WRAP_WIDTH, indent_size: int = 4,
                      profile: FormatProfile | None = None) -> str:
     """Reflow every over-long argument list and vector literal.

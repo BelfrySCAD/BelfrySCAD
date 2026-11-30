@@ -90,6 +90,16 @@
   </supports>
 
   <releases>
+    <release version="1.105.0" date="2026-11-30">
+      <description>
+        <p>A path saved from the Path editor stays wrapped and foldable; render() objects carry _type = "geom"</p>
+      </description>
+    </release>
+    <release version="1.104.0" date="2026-11-30">
+      <description>
+        <p>Faster scripts: lists grow at either end in linear time, strings and file names are shared instead of copied, and large objects look keys up by hash; the Library Manager installs the latest version of a library</p>
+      </description>
+    </release>
     <release version="1.103.0" date="2026-11-26">
       <description>
         <p>3MF files import where the slicer placed them, and argument warnings match OpenSCAD 2026.11</p>
