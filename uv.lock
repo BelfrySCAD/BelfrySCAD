@@ -30,7 +30,7 @@ wheels = [
 
 [[package]]
 name = "belfryscad"
-version = "1.103.0"
+version = "1.104.0"
 source = { editable = "." }
 dependencies = [
     { name = "certifi" },
@@ -58,7 +58,7 @@ requires-dist = [
     { name = "manifold3d" },
     { name = "moderngl" },
     { name = "numpy" },
-    { name = "openscad-cpp-evaluator", specifier = ">=1.57.0" },
+    { name = "openscad-cpp-evaluator", specifier = ">=1.58.0" },
     { name = "pyside6-essentials" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "setproctitle", specifier = ">=1.3.7" },
@@ -896,19 +896,19 @@ wheels = [
 
 [[package]]
 name = "openscad-cpp-evaluator"
-version = "1.57.0"
+version = "1.58.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/88/72/43f311406582a70a519d96eae11bb4979361e97a23844fcbcf1a9cc5a7d7/openscad_cpp_evaluator-1.57.0.tar.gz", hash = "sha256:50be539d3dac48dff5ec5c28c37384c884bf1132640d066c297c0c212cb44230", size = 3446218, upload-time = "2026-11-26T17:54:59.92Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d0/97/38712e5bb2ed5d74b7b8375442dee79bedf56b90f49f3c1c2dc354fd51dc/openscad_cpp_evaluator-1.58.0.tar.gz", hash = "sha256:fb7a37967850545588bc2b88174f0fee96ae9dfa4e57d9be535c6ac44b87bad4", size = 3452788, upload-time = "2026-11-30T09:27:59.74Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/5a/a0637fa3eca6662e7da2513c53f6c3cffe398787f9e5d573ca94f8388b7c/openscad_cpp_evaluator-1.57.0-cp312-abi3-macosx_13_0_arm64.whl", hash = "sha256:accc7f8969cb887fac75ebe3d7fbb1ee5a798c02650a5c91072bd51baf2e577f", size = 9123556, upload-time = "2026-11-26T17:54:46.887Z" },
-    { url = "https://files.pythonhosted.org/packages/2f/d3/cc4ed23c1c68e8d73a960d94ccbdb7db2153c20e388b998052d98fd492cc/openscad_cpp_evaluator-1.57.0-cp312-abi3-macosx_13_0_x86_64.whl", hash = "sha256:44ddea6dbca98fa0f0c9f7ac5cb9ff67fb055ee78c73600dd689a48213c6e281", size = 9557048, upload-time = "2026-11-26T17:54:49.579Z" },
-    { url = "https://files.pythonhosted.org/packages/2a/93/1fa9505684151ff86554a913baaf1c00e8d4f172407370c257e0c27062f1/openscad_cpp_evaluator-1.57.0-cp312-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c764229df953108b2f87d71a3bf2b9bc3f76018dff4d8f8829d90f9efa0e25cc", size = 10963115, upload-time = "2026-11-26T17:54:51.724Z" },
-    { url = "https://files.pythonhosted.org/packages/ed/f8/577c2a43ba0588b182ce7c6809838def734809289c681c60977862f5dc85/openscad_cpp_evaluator-1.57.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:825162c0c996da6dc63e689ccb301aa86897f1a17dc88bd6c2498e208929160e", size = 11460755, upload-time = "2026-11-26T17:54:53.432Z" },
-    { url = "https://files.pythonhosted.org/packages/c4/5d/2d84a45da274e2edb53db2addf299afb4ccab09c336cfcc7c63dbb52e12c/openscad_cpp_evaluator-1.57.0-cp312-abi3-win_amd64.whl", hash = "sha256:97fcd663c3bd1b8d6fdb68753d56f09703c9815ab0cf27460a47831bf274be01", size = 18694723, upload-time = "2026-11-26T17:54:55.496Z" },
-    { url = "https://files.pythonhosted.org/packages/c8/3b/0b50807a149594d3eac24ec6fc7e7e2a7f64c464fbbcc230165a34b30088/openscad_cpp_evaluator-1.57.0-cp312-abi3-win_arm64.whl", hash = "sha256:901553780ef07bff8e783ba90102135163cc194a38a93f8589d62f408531009b", size = 18627944, upload-time = "2026-11-26T17:54:58.022Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/c1/a5980f3af9ab2ce9176dc4313fe26c582d35555939e1799e939046fff839/openscad_cpp_evaluator-1.58.0-cp312-abi3-macosx_13_0_arm64.whl", hash = "sha256:adaed5a2c52c07f52bcf961f10eb9daa44d784fc4d7db97fe928f157e6e32f50", size = 9125184, upload-time = "2026-11-30T09:27:44.085Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/1f/a5461c71cd6ebc7f55a523c68202400795fa2cda5177be22c4dea1739a14/openscad_cpp_evaluator-1.58.0-cp312-abi3-macosx_13_0_x86_64.whl", hash = "sha256:ea42e96c0be0fd3122916c792aa4f51234f055cf14bba0f805de4537221a0132", size = 9562283, upload-time = "2026-11-30T09:27:46.578Z" },
+    { url = "https://files.pythonhosted.org/packages/98/b7/88b13ba75ed2c597b496db01bc231ed4b69b3ec39a22e71915f07783b722/openscad_cpp_evaluator-1.58.0-cp312-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:75d2a20dfdb571a5949981d51b9f2eda052705d07282fbcd8b845a79a42e44a0", size = 10939172, upload-time = "2026-11-30T09:27:48.935Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/ec/6f2bd2a53def41c6149cd70b4dd022196f60a1176d3985b4fae774ccac4a/openscad_cpp_evaluator-1.58.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:29e8ed439049a59ce2a6ed40db73725329154fc86d86521dea40ee97dfb137f5", size = 11420353, upload-time = "2026-11-30T09:27:51.184Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/36/fb15901f0f4453313bc9e69c8a1049c81ec56569f2237cd44b3ee4bcb6b1/openscad_cpp_evaluator-1.58.0-cp312-abi3-win_amd64.whl", hash = "sha256:35aaf281a6f9e1f3f30563083d7b4c44830eea7d9be3e270a666da680517967a", size = 18693837, upload-time = "2026-11-30T09:27:53.961Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/92/0802d08578c1cb30a556b5c483cceb42f1a713e282c1e4933f9a5501ed67/openscad_cpp_evaluator-1.58.0-cp312-abi3-win_arm64.whl", hash = "sha256:535a5bd593b4885d90be83cf6460d3ef5d99e89584ed88e108881f0a47b6b59b", size = 18633402, upload-time = "2026-11-30T09:27:57.24Z" },
 ]
 
 [[package]]
