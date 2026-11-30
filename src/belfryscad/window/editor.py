@@ -3911,7 +3911,11 @@ class CodeEditor(QPlainTextEdit):
 
         if edit_literals:
             def on_commit(new_text, start, end):
-                self.replace_text(start, end, new_text)
+                from belfryscad.window.scad_format import wrap_replacement
+                new_text, s, e = wrap_replacement(
+                    self.toPlainText(), start, end, new_text,
+                    self.guide_width(), self._indent_size)
+                self.replace_text(s, e, new_text)
                 self.source_edited_externally.emit()
 
             edit_sub = QMenu("Edit as...", self)
