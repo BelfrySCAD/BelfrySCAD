@@ -39,6 +39,8 @@ Return. A directive may end in a `//` comment.
                              x and y are from the window's top-left corner
     @editfontsize 16         set the editor's text to 16 points (6 or more),
                              as Cmd/Ctrl +/- would but to any size; not saved
+    @projection ortho        draw the 3D view orthographic (or `perspective`),
+                             as View > Perspective would; not saved
     @set width 30            set a Customizer parameter, as its control would
     @pause 3                 wait 3 seconds
     @pause key               wait for Space (or a presenter remote's "next")
@@ -281,6 +283,9 @@ def _directive(name, args, ms):
     # 6 is the smallest the editor's own zoom goes (CodeEditor._MIN_POINT_SIZE)
     if name == "editfontsize" and len(args) == 1 and ms is None and float(args[0]) >= 6:
         return ("editfontsize", float(args[0]))
+    if (name == "projection" and len(args) == 1 and ms is None
+            and args[0].lower() in ("ortho", "orthographic", "perspective")):
+        return ("projection", args[0].lower() != "perspective")
     if (name == "viewport" and len(args) == 2 and args[0].lower() in _VIEWPORT_EDGES
             and ms is None and int(args[1]) >= 0):
         return ("viewport", args[0].lower(), int(args[1]))
@@ -648,6 +653,23 @@ class DemoPlayer(QObject):
             self._win.log("Demo: no editor for @editfontsize.")
         else:
             editor.set_font_size(size)
+        self._schedule(0)
+
+    def _do_projection(self, ortho):
+        win, vp = self._win, self._viewport()
+        if vp._ortho_locked:
+            win.log("Demo: this 3D view is always orthographic; @projection left it alone.")
+        else:
+            # Like View > Perspective, menu and buttons included, except that
+            # the preference saved at quit stays what it was before the demo.
+            if win._perspective_pref is None:
+                win._perspective_pref = win._act_perspective.isChecked()
+            win._act_perspective.blockSignals(True)
+            win._act_perspective.setChecked(not ortho)
+            win._act_perspective.blockSignals(False)
+            vp._renderer.camera.orthographic = ortho
+            vp.refresh_perspective_icon()
+            vp.update()
         self._schedule(0)
 
     def _do_pause(self, seconds):

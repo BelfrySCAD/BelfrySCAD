@@ -2128,7 +2128,7 @@ class MainWindow(QMainWindow):
         self._act_spin.setToolTip("Spin (" + self._act_spin.shortcut().toString(
             QKeySequence.SequenceFormat.NativeText) + ")")
         self._tools_toolbar.insertAction(self._act_animate_tb, self._act_spin)
-        self._act_perspective = self._add_checkable(view_menu, "&Perspective", True, self._toggle_perspective)
+        self._act_perspective = self._add_checkable(view_menu, "&Perspective", True, self._on_perspective_action)
         self._act_perspective.setShortcut(QKeySequence("Ctrl+Meta+2"))
         self._act_perspective.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         # On the Tools toolbar before Spin, with the viewport's own
@@ -6736,7 +6736,8 @@ class MainWindow(QMainWindow):
             s.setValue("windowGeometry", self.saveGeometry())
             s.setValue("windowState", self.saveState())
             s.setValue("layoutVersion", self._LAYOUT_VERSION)
-            s.setValue("perspective", self._act_perspective.isChecked())
+            s.setValue("perspective", self._act_perspective.isChecked() if self._perspective_pref is None
+                       else self._perspective_pref)
             s.setValue("stereo", self._stereo_on)
             s.setValue("wordWrap", self._act_word_wrap.isChecked())
             # For Reopen the files... (#880), recorded whether or not it is
@@ -6868,6 +6869,15 @@ class MainWindow(QMainWindow):
     def _toggle_spin(self, enabled: bool):
         self._target_viewport().set_spinning(enabled)
 
+    #: While a demo's @projection is in charge of the projection, the
+    #: Perspective preference from before it, which is what quitting saves.
+    #: None once the user picks one themselves (menu, shortcut or button).
+    _perspective_pref = None
+
+    def _on_perspective_action(self, perspective: bool):
+        self._perspective_pref = None
+        self._toggle_perspective(perspective)
+
     def _toggle_perspective(self, perspective: bool):
         vp = self._target_viewport()
         if vp._ortho_locked:      # a 2D editor stays orthographic (#882)
@@ -6885,6 +6895,7 @@ class MainWindow(QMainWindow):
         without re-triggering _toggle_perspective (which would just
         redundantly reassign camera.orthographic to the value the button
         already set)."""
+        self._perspective_pref = None
         self._act_perspective.blockSignals(True)
         self._act_perspective.setChecked(perspective)
         self._act_perspective.blockSignals(False)

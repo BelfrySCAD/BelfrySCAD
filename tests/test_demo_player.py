@@ -35,7 +35,9 @@ def test_parse_editing_directives():
                                  "@editfontsize", "@editfontsize 5", "@editfontsize big", "@editfontsize 12 14",
                                  "@editfontsize 12 over 1s", "@viewport", "@viewport left", "@viewport 600",
                                  "@viewport middle 600", "@viewport left -1", "@viewport left 1.5",
-                                 "@viewport left 600 700", "@viewport left 600 over 1s", "@viewportleft 600"])
+                                 "@viewport left 600 700", "@viewport left 600 over 1s", "@viewportleft 600",
+                                 "@projection", "@projection iso", "@projection ortho perspective",
+                                 "@projection ortho over 1s", "@view ortho"])
 def test_parse_rejects(bad):
     with pytest.raises(DemoScriptError, match="Line 2"):
         parse("ok\n" + bad)
@@ -798,3 +800,54 @@ def test_super_keeps_the_toolbar_and_status_bar_rows_at_their_height():
     # Exact edges, give or take the one row smoothing blends at each seam.
     assert abs(run_of("#ff0000")[0]) <= 0 and abs(run_of("#ff0000")[1] - top) <= 1, (top, col[:top + 3])
     assert abs(run_of("#0000ff")[0] - (len(col) - bottom)) <= 1 and run_of("#0000ff")[1] == len(col), bottom
+
+
+def test_projection_parses():
+    assert parse("@projection ortho\n@Projection ORTHOGRAPHIC // flat\n@projection perspective\n") == [
+        ("projection", True), ("projection", True), ("projection", False)]
+
+
+PROJECTION_DRIVER = '''
+import json, os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.main_window import MainWindow
+MainWindow._render = lambda *a, **k: None
+def run(ms):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+w = MainWindow(); w.show(); app.processEvents()
+cam = w._viewport._renderer.camera
+def state():
+    return [cam.orthographic, w._act_perspective.isChecked(), w._perspective_pref]
+def play(text):
+    d = tempfile.mkdtemp(); p = os.path.join(d, "t.demo")
+    open(p, "w").write(text)
+    w._play_demo(p)
+    t0 = time.monotonic()
+    while w._demo_player is not None and time.monotonic() - t0 < 20:
+        run(20)
+before = state()
+play("@projection ortho\\n")
+ortho = state()
+play("@projection perspective\\n@projection ortho\\n")
+again = state()
+w._act_perspective.setChecked(True)          # the user picks perspective from the View menu
+user = state()
+print("RESULT" + json.dumps({"before": before, "ortho": ortho, "again": again, "user": user}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_projection_sets_the_view_but_not_the_saved_preference():
+    r = subprocess.run([sys.executable, "-c", PROJECTION_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    assert out["before"] == [False, True, None], out    # perspective, the default
+    assert out["ortho"] == [True, False, True], out     # orthographic, menu unticked, preference kept
+    assert out["again"] == [True, False, True], out     # a second demo still remembers the first preference
+    assert out["user"] == [False, True, None], out      # the user's own choice is what gets saved
