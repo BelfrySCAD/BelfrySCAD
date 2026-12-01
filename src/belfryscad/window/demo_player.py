@@ -50,7 +50,10 @@ Return. A directive may end in a `//` comment.
     @zoom 1.5 over 1s        zoom in 1.5x (below 1 zooms out)
     @zoom 2 at 10 0 5        ... ending centred on the point [10, 0, 5]
     @super on title.png      lay an image from the script's folder over the
-                             whole main window, stretched to its size
+                             whole main window, stretched to its size; the
+                             image's top and bottom rows the height of the
+                             toolbars and status bar keep that height, so it
+                             stays on the panes at any window size
     @super on title.png over 2s   ... fading it in over 2 seconds
     @super off title.png [over 2s]  remove it (fading it out first)
 
@@ -67,9 +70,9 @@ import time
 
 import numpy as np
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QDockWidget, QWidget
+from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QToolBar, QWidget
 
 #: Pane names for @show, @hide and @scroll, and their MainWindow docks.
 PANES = {"editor": "_editor_dock", "console": "_console_dock", "customizer": "_customizer_dock",
@@ -825,8 +828,46 @@ class _Superimpose(QWidget):
         p = QPainter(self)
         p.setOpacity(self._opacity)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.drawPixmap(self.rect(), self._pixmap)
+        w, h = self.width(), self.height()
+        pw, ph = self._pixmap.width(), self._pixmap.height()
+        top, bottom = _window_bands(self.parent())
+        if top + bottom >= min(h, ph):
+            p.drawPixmap(self.rect(), self._pixmap)     # no room for bands: just stretch
+        else:
+            # The image is a picture of the window as it was authored, one
+            # image pixel to one window pixel. The toolbars above and the
+            # status bar below keep their height whatever the window's size,
+            # so those rows are drawn at their own height and only the rows
+            # between them stretch; across, the whole image scales.
+            for (sy, sh), (dy, dh) in (((0, top), (0, top)),
+                                       ((top, ph - top - bottom), (top, h - top - bottom)),
+                                       ((ph - bottom, bottom), (h - bottom, bottom))):
+                if sh > 0 and dh > 0:
+                    p.drawPixmap(QRect(0, dy, w, dh), self._pixmap, QRect(0, sy, pw, sh))
         p.end()
+
+
+def _window_bands(window):
+    """The heights of the main window's fixed-height strips: (top, bottom).
+    Top is everything above the panes (menu bar inside the window, toolbars
+    along the top); bottom is the status bar and any toolbars along the
+    bottom. Neither changes height when the window is resized."""
+    top, bottom_y = 0, window.height()
+    menu = window.menuWidget()
+    if menu is not None and menu.isVisible() and not getattr(menu, "isNativeMenuBar", lambda: False)():
+        top = menu.geometry().bottom() + 1
+    for tb in window.findChildren(QToolBar):
+        if tb.parent() is not window or not tb.isVisible() or tb.isFloating():
+            continue
+        area = window.toolBarArea(tb)
+        if area == Qt.ToolBarArea.TopToolBarArea:
+            top = max(top, tb.geometry().bottom() + 1)
+        elif area == Qt.ToolBarArea.BottomToolBarArea:
+            bottom_y = min(bottom_y, tb.geometry().top())
+    status = window.statusBar() if isinstance(window, QMainWindow) else None
+    if status is not None and status.isVisible():
+        bottom_y = min(bottom_y, status.geometry().top())
+    return top, window.height() - bottom_y
 
 
 # -- recording -------------------------------------------------------------

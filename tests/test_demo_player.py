@@ -755,3 +755,46 @@ def test_viewport_puts_each_edge_where_asked():
     assert logged[0].startswith("Demo: @viewport top 200:") and "no pane is docked on its top" in logged[0], out
     assert logged[1].startswith("Demo: @viewport left 1275:") and "minimum sizes" in logged[1], out
     assert logged[2].startswith("Demo: @viewport left 300:") and "no pane is docked on its left" in logged[2], out
+
+
+BANDS_DRIVER = '''
+import json, os, tempfile
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.main_window import MainWindow
+from belfryscad.window.demo_player import _Superimpose, _window_bands
+MainWindow._render = lambda *a, **k: None
+w = MainWindow(); w.resize(1920, 1080); w.show(); app.processEvents()
+top, bottom = _window_bands(w)
+# authored at 1920x1080: red over the toolbars, blue over the status bar, green between
+img = QImage(1920, 1080, QImage.Format.Format_RGB32); img.fill(QColor("green"))
+p = QPainter(img)
+p.fillRect(0, 0, 1920, top, QColor("red")); p.fillRect(0, 1080 - bottom, 1920, bottom, QColor("blue"))
+p.end()
+w.resize(1280, 720); app.processEvents()
+o = _Superimpose(w, QPixmap.fromImage(img)); app.processEvents()
+shot = o.grab().toImage()
+col = [shot.pixelColor(640, y).name() for y in range(shot.height())]
+print("RESULT" + json.dumps({"bands": [top, bottom], "now": list(_window_bands(w)), "col": col}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_super_keeps_the_toolbar_and_status_bar_rows_at_their_height():
+    r = subprocess.run([sys.executable, "-c", BANDS_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    top, bottom = out["bands"]
+    assert top > 0 and bottom > 0 and out["now"] == [top, bottom], out   # fixed whatever the size
+    col = out["col"]
+    def run_of(colour):
+        ys = [y for y, c in enumerate(col) if c == colour]
+        return ys[0], ys[-1] + 1
+    # Exact edges, give or take the one row smoothing blends at each seam.
+    assert abs(run_of("#ff0000")[0]) <= 0 and abs(run_of("#ff0000")[1] - top) <= 1, (top, col[:top + 3])
+    assert abs(run_of("#0000ff")[0] - (len(col) - bottom)) <= 1 and run_of("#0000ff")[1] == len(col), bottom
