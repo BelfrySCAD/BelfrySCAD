@@ -64,6 +64,32 @@ Down speed it up and slow it down, and Esc stops it, keeping what it typed.
 
 File > Record Demo Script writes one of these from what you do: see
 DemoRecorder below.
+
+Overlay .pngs created to fit @mainwin size 1920 1080 will not precisely fit a demo 
+with @mainwin size set to an arbitrary 16:9 size.  It is necessary to adjust 
+@viewport left to a size proportional to the new size, and choose an appropriate 
+type size in the editor pane.  This is because the top and bottom bars of BelfrySCAD 
+don't change in size vertically as the window size is changed.  The table below 
+shows sizes which result in good fits along with appropriate @viewport left and 
+@editfontsize settings.   The fourth column shows the amount of letterboxing that 
+results in a true 16:9 screen recording.  @super uses a 3-band selective rescaling
+to accomplish this.
+
+Window sizes where the 1920x1080 @super overlays line up unchanged:
+
+Rule: H = 91 + 989*W/1920,  @viewport left = 900*W/1920,  @editfontsize = 30*W/1920
+W a multiple of 64 gives whole-number values.
+
+| @mainwin size   |  @viewport left | @editfontsize |  points above 16:9 |
+|-----------------|-----------------|---------------|--------------------|
+|1280 750   | 600 | 20 | 30 |
+|1408 816   | 660 | 22 | 24 | 
+|1472 849   | 690 | 23 | 21 | 
+|1600 915   | 750 | 25 | 15 | 
+|1664 948   | 780 | 26 | 12 |
+|1728 981   | 810 | 27 |  9 |  
+|1792 1014  | 840 | 28 |  6 |
+|1920 1080  | 900 | 30 |  0 |
 """
 
 import os
