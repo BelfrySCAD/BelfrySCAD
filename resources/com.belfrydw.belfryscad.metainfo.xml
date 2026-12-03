@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.105.1" date="2026-12-02">
+      <description>
+        <p>Windows: scripts in folders with non-English names render, and their libraries, imports, fonts and exports work there too</p>
+      </description>
+    </release>
     <release version="1.105.0" date="2026-11-30">
       <description>
         <p>A path saved from the Path editor stays wrapped and foldable; render() objects carry _type = "geom"</p>
