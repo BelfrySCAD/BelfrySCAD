@@ -133,7 +133,8 @@ Requires every AST node to carry both its **source span** (file/line/col) and it
 - **Language extension — `export_as()`**: `export_as("jar") jar();` makes the children a
   part named `jar` in 3MF, OBJ and AMF, whatever its colour and however it touches the rest, so
   colour no longer has to double as the way parts are told apart (#918, #863). A named part is
-  always split into its connected pieces, and a name that comes out as several objects is numbered
+  split into its connected pieces only when "One object per disconnected piece" is on, like unnamed
+  geometry (evaluator ≥1.60.0, D#1186), and a name that comes out as several objects is numbered
   `jar_1`, `jar_2`, ...; unnamed geometry is split and named as before. Transforms, `color()` and modules carry the name; an `export_as()`
   inside a boolean/hull/extrude loses it and warns, as does one name used twice. Implemented
   entirely in openscad_cpp_evaluator ≥1.51.0 (`src/builtins/export_as.cpp`, `splitBodiesForExport`); no
