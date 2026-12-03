@@ -159,7 +159,8 @@ are documented in openscad_cpp_evaluator's own `CLAUDE.md`.
 
 **`export_as("name") { ... }` names a part** (#918): it becomes its own object
 under that name in 3MF, OBJ and AMF, whatever its colour and however it
-touches the rest. A named part is always split into its connected pieces, and
+touches the rest. A named part is split into its connected pieces only when
+"One object per disconnected piece" is on, like unnamed geometry, and
 a name that comes out as several objects is numbered `name_1`, `name_2`, ... Nothing on this side reads it:
 the name rides on the evaluator's bodies to its export split. See that
 package's `CLAUDE.md` for the rules and warnings.

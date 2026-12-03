@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.105.2" date="2026-12-03">
+      <description>
+        <p>Export: a part named with export_as() is split into its disconnected pieces only when "One object per disconnected piece" is on</p>
+      </description>
+    </release>
     <release version="1.105.1" date="2026-12-02">
       <description>
         <p>Windows: scripts in folders with non-English names render, and their libraries, imports, fonts and exports work there too</p>
