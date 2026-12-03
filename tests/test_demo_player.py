@@ -31,7 +31,13 @@ def test_parse_editing_directives():
 
 @pytest.mark.parametrize("bad", ["@bogus", "@rate", "@rate 0", "@view sideways", "@pause soon", "@zoom -1",
                                  "@speed 0", "@goto 0 1", "@goto 1", "@delete 0",
-                                 "@tab 0", "@tab", "@scroll 0", "@goto middle", "@zoom 2 at 1 2", "@zoom 2 to 1 2 3"])
+                                 "@tab 0", "@tab", "@scroll 0", "@goto middle", "@zoom 2 at 1 2", "@zoom 2 to 1 2 3",
+                                 "@editfontsize", "@editfontsize 5", "@editfontsize big", "@editfontsize 12 14",
+                                 "@editfontsize 12 over 1s", "@viewport", "@viewport left", "@viewport 600",
+                                 "@viewport middle 600", "@viewport left -1", "@viewport left 1.5",
+                                 "@viewport left 600 700", "@viewport left 600 over 1s", "@viewportleft 600",
+                                 "@projection", "@projection iso", "@projection ortho perspective",
+                                 "@projection ortho over 1s", "@view ortho"])
 def test_parse_rejects(bad):
     with pytest.raises(DemoScriptError, match="Line 2"):
         parse("ok\n" + bad)
@@ -588,3 +594,260 @@ def test_remove_displays_and_view_over_play_and_record():
     assert out["text"] == "cuboid([10, 20, 30], chamfer=1, anchor=BOT);\n", out
     assert (out["edges"], out["axes"], out["cross"], out["el"]) == (True, False, True, 90), out
     assert out["frames"] > 3, out      # swung, not cut
+
+
+def test_super_parses():
+    assert parse("@super on title.png\n@super ON my title.png over 2s // fade\n"
+                 "@super off \"my title.png\" over 0.5\n@super off title.png\n") == [
+        ("super", True, "title.png", None), ("super", True, "my title.png", 2000),
+        ("super", False, "my title.png", 500), ("super", False, "title.png", None)]
+    for bad in ("@super on", "@super on /etc/a.png", "@super on ~/a.png", "@super", "@super up a.png"):
+        with pytest.raises(DemoScriptError, match="Line 1"):
+            parse(bad)
+
+
+SUPER_DRIVER = '''
+import json, os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.main_window import MainWindow
+from belfryscad.window.demo_player import _Superimpose
+MainWindow._render = lambda *a, **k: None
+def run(ms):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+w = MainWindow(); w.resize(900, 600); w.show(); app.processEvents()
+d = tempfile.mkdtemp()
+img = QImage(10, 10, QImage.Format.Format_RGB32); img.fill(QColor("red")); img.save(os.path.join(d, "t.png"))
+open(os.path.join(d, "x.png"), "w").write("not an image")
+p = os.path.join(d, "t.demo")
+open(p, "w").write("@super on t.png over 0.4s\\n@pause 0.3\\n@mainwin size 1000 700\\n@pause 0.3\\n"
+                   "@super on x.png\\n@super on gone.png\\n@super off nope.png\\n"
+                   "@super off t.png over 0.4s\\n@pause 0.3\\n")
+w._play_demo(p)
+seen = []
+t0 = time.monotonic()
+while w._demo_player is not None and time.monotonic() - t0 < 20:
+    o = w.findChildren(_Superimpose)
+    seen.append([round(o[0]._opacity, 2), o[0].width(), o[0].height()] if o else None)
+    run(30)
+app.processEvents(); run(50)
+print("RESULT" + json.dumps({"seen": seen, "left": len(w.findChildren(_Superimpose)),
+                             "win": [w.width(), w.height()]}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_super_fades_in_follows_the_window_and_fades_out():
+    r = subprocess.run([sys.executable, "-c", SUPER_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    shown = [s for s in out["seen"] if s]
+    opacities = [s[0] for s in shown]
+    assert 0 < min(o for o in opacities if o > 0) < 1 and max(opacities) == 1.0, opacities  # faded in
+    assert shown[-1][0] < 1, opacities                                                          # faded out
+    assert [out["win"][0], out["win"][1]] in [s[1:] for s in shown], out                        # followed the resize
+    assert out["seen"][-1] is None and out["left"] == 0, out                                    # then removed
+
+
+def test_editfontsize_parses():
+    assert parse("@editfontsize 14\n@EditFontSize 8.7 // fit 720p\n@editfontsize 6\n") == [
+        ("editfontsize", 14.0), ("editfontsize", 8.7), ("editfontsize", 6.0)]
+
+
+FONT_DRIVER = '''
+import json, os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.main_window import MainWindow
+MainWindow._render = lambda *a, **k: None
+def run(ms):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+w = MainWindow(); w.show(); app.processEvents()
+d = tempfile.mkdtemp(); p = os.path.join(d, "t.demo")
+open(p, "w").write("@new\\n@editfontsize 8.7\\n@pause 0.3\\n@editfontsize 20\\n")
+w._play_demo(p)
+sizes = []
+t0 = time.monotonic()
+while w._demo_player is not None and time.monotonic() - t0 < 20:
+    s = w._current_editor().font().pointSizeF()
+    if not sizes or sizes[-1] != s:
+        sizes.append(s)
+    run(20)
+ed = w._current_editor()
+if sizes[-1] != ed.font().pointSizeF():
+    sizes.append(ed.font().pointSizeF())    # the last step ends the demo
+ed.step_font_size(1)          # Cmd+ after a demo size still steps from it
+print("RESULT" + json.dumps({"sizes": sizes, "after_step": ed.font().pointSizeF()}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_editfontsize_sets_the_editor_text_size():
+    r = subprocess.run([sys.executable, "-c", FONT_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    assert out["sizes"] == [13.0, 8.7, 20.0], out      # the default, the fraction kept, then a whole size
+    assert out["after_step"] == 21.0, out
+
+
+def test_viewport_parses():
+    assert parse("@viewport left 600\n@Viewport RIGHT 1500 // to x = 1500\n@viewport top 0\n@viewport bottom 900\n") == [
+        ("viewport", "left", 600), ("viewport", "right", 1500), ("viewport", "top", 0), ("viewport", "bottom", 900)]
+
+
+VIEWPORT_DRIVER = '''
+import json, os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QEventLoop, QPoint, QTimer
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.main_window import MainWindow
+MainWindow._render = lambda *a, **k: None
+logged = []
+MainWindow.log = lambda self, text, *a, **k: logged.append(text)
+def run(ms):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+w = MainWindow(); w.show(); app.processEvents()
+d = tempfile.mkdtemp(); p = os.path.join(d, "t.demo")
+# The default layout: Editor on the left, Debugger on the right, Console at the bottom, nothing on top.
+open(p, "w").write("@mainwin size 1280 720\\n@pause 0.3\\n@viewport left 600\\n@pause 0.4\\n"
+                   "@viewport left 500\\n@pause 0.4\\n@viewport right 1000\\n@pause 0.4\\n"
+                   "@viewport bottom 450\\n@pause 0.4\\n@viewport top 200\\n@pause 0.4\\n"
+                   "@viewport left 1275\\n@pause 0.4\\n@hide editor\\n@viewport left 300\\n")
+w._play_demo(p)
+edges = {"left": [], "right": [], "bottom": []}
+t0 = time.monotonic()
+while w._demo_player is not None and time.monotonic() - t0 < 30:
+    c = w._viewport.mapTo(w, QPoint(0, 0))
+    for k, v in (("left", c.x()), ("right", c.x() + w._viewport.width()), ("bottom", c.y() + w._viewport.height())):
+        if not edges[k] or edges[k][-1] != v:
+            edges[k].append(v)
+    run(20)
+print("RESULT" + json.dumps({"edges": edges, "logged": [l for l in logged if "@viewport" in l]}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_viewport_puts_each_edge_where_asked():
+    r = subprocess.run([sys.executable, "-c", VIEWPORT_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    edges, logged = out["edges"], out["logged"]
+    lefts = edges["left"]
+    assert 600 in lefts and 500 in lefts and lefts.index(600) < lefts.index(500), out
+    assert 1000 in edges["right"], out
+    assert 450 in edges["bottom"], out
+    # No pane on top; past what the panes' minimum sizes allow; no pane on the left once the
+    # Editor is hidden: each says where the edge stopped.
+    assert len(logged) == 3, out
+    assert logged[0].startswith("Demo: @viewport top 200:") and "no pane is docked on its top" in logged[0], out
+    assert logged[1].startswith("Demo: @viewport left 1275:") and "minimum sizes" in logged[1], out
+    assert logged[2].startswith("Demo: @viewport left 300:") and "no pane is docked on its left" in logged[2], out
+
+
+BANDS_DRIVER = '''
+import json, os, tempfile
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.main_window import MainWindow
+from belfryscad.window.demo_player import _Superimpose, _window_bands
+MainWindow._render = lambda *a, **k: None
+w = MainWindow(); w.resize(1920, 1080); w.show(); app.processEvents()
+top, bottom = _window_bands(w)
+# authored at 1920x1080: red over the toolbars, blue over the status bar, green between
+img = QImage(1920, 1080, QImage.Format.Format_RGB32); img.fill(QColor("green"))
+p = QPainter(img)
+p.fillRect(0, 0, 1920, top, QColor("red")); p.fillRect(0, 1080 - bottom, 1920, bottom, QColor("blue"))
+p.end()
+w.resize(1280, 720); app.processEvents()
+o = _Superimpose(w, QPixmap.fromImage(img)); app.processEvents()
+shot = o.grab().toImage()
+col = [shot.pixelColor(640, y).name() for y in range(shot.height())]
+print("RESULT" + json.dumps({"bands": [top, bottom], "now": list(_window_bands(w)), "col": col}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_super_keeps_the_toolbar_and_status_bar_rows_at_their_height():
+    r = subprocess.run([sys.executable, "-c", BANDS_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    top, bottom = out["bands"]
+    assert top > 0 and bottom > 0 and out["now"] == [top, bottom], out   # fixed whatever the size
+    col = out["col"]
+    def run_of(colour):
+        ys = [y for y, c in enumerate(col) if c == colour]
+        return ys[0], ys[-1] + 1
+    # Exact edges, give or take the one row smoothing blends at each seam.
+    assert abs(run_of("#ff0000")[0]) <= 0 and abs(run_of("#ff0000")[1] - top) <= 1, (top, col[:top + 3])
+    assert abs(run_of("#0000ff")[0] - (len(col) - bottom)) <= 1 and run_of("#0000ff")[1] == len(col), bottom
+
+
+def test_projection_parses():
+    assert parse("@projection ortho\n@Projection ORTHOGRAPHIC // flat\n@projection perspective\n") == [
+        ("projection", True), ("projection", True), ("projection", False)]
+
+
+PROJECTION_DRIVER = '''
+import json, os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.main_window import MainWindow
+MainWindow._render = lambda *a, **k: None
+def run(ms):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+w = MainWindow(); w.show(); app.processEvents()
+cam = w._viewport._renderer.camera
+def state():
+    return [cam.orthographic, w._act_perspective.isChecked(), w._perspective_pref]
+def play(text):
+    d = tempfile.mkdtemp(); p = os.path.join(d, "t.demo")
+    open(p, "w").write(text)
+    w._play_demo(p)
+    t0 = time.monotonic()
+    while w._demo_player is not None and time.monotonic() - t0 < 20:
+        run(20)
+before = state()
+play("@projection ortho\\n")
+ortho = state()
+play("@projection perspective\\n@projection ortho\\n")
+again = state()
+w._act_perspective.setChecked(True)          # the user picks perspective from the View menu
+user = state()
+print("RESULT" + json.dumps({"before": before, "ortho": ortho, "again": again, "user": user}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_projection_sets_the_view_but_not_the_saved_preference():
+    r = subprocess.run([sys.executable, "-c", PROJECTION_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    assert out["before"] == [False, True, None], out    # perspective, the default
+    assert out["ortho"] == [True, False, True], out     # orthographic, menu unticked, preference kept
+    assert out["again"] == [True, False, True], out     # a second demo still remembers the first preference
+    assert out["user"] == [False, True, None], out      # the user's own choice is what gets saved
