@@ -74,6 +74,11 @@ Requires every AST node to carry both its **source span** (file/line/col) and it
   `;`, so the braced form is required. Not part of upstream OpenSCAD. Full reference in
   openscad_cpp_evaluator's `CLAUDE.md`; user-facing docs on the wiki's
   Language-Other-Modules page.
+  **`render_module("name", args...)`** (evaluator ≥1.61.0, #1188) is the same measurement as a
+  plain function call: it runs the user module `name` with the arguments, as a module call would bind
+  them, and returns the same object. Being a function call, it **parses in OpenSCAD**, so a script
+  can guard it with `!is_undef($_SUPPORTED_FEATURE) && supported_feature("render-module")` and
+  fall back, which the `render()` expression's syntax cannot do.
 - **Language extension — `children(separate=true)`**: the forwarded children are spliced into
   the surrounding block as **real statements**, one per child, instead of arriving as the single
   statement a `children()` call normally is. Everything follows from that:
@@ -123,7 +128,7 @@ Requires every AST node to carry both its **source span** (file/line/col) and it
   `[major, minor, patch]`, and `supported_feature("name")` returns the level at which this build
   implements a named feature (`render-expr`, `polyhedron-vnf`, `separate-children`,
   `minkowski-diff`, `sphere-styles`, `export-name`, `simplify-op`, `expr-import`,
-  `object-function`, `roof-op`, `discretization-by-error`, `profile-time`, `alpha-wrap`, `export-as`, `offset-3d` — one for every documented extension) or **0** for one it
+  `object-function`, `roof-op`, `discretization-by-error`, `profile-time`, `alpha-wrap`, `export-as`, `offset-3d`, `render-module` — one for every documented extension) or **0** for one it
   does not — including names it has never heard of, so probing for a future feature is safe.
   Both are `undef` in OpenSCAD, so the guard is portable. They exist because OpenSCAD silently
   ignores unknown *arguments*: `children(separate=true)` runs there and renders the wrong shape
