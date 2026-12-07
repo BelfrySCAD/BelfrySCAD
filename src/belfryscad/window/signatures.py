@@ -102,6 +102,7 @@ BUILTIN_SIGNATURES: dict[str, str] = {
     "version": "version()", "version_num": "version_num()",
     "parent_module": "parent_module(index)",
     "object": "object(key=value, ...)",
+    "render_module": "render_module(name, args...)",
     "textmetrics": ("textmetrics(text, size=10 | em, font, direction, language, script, "
                     "halign, valign, spacing)"),
     "fontmetrics": "fontmetrics(size=10 | em, font)",
