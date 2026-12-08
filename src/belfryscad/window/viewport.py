@@ -425,10 +425,11 @@ _OPAQUE_FORMATS = {
 
 def opaque_image(image: QImage) -> QImage:
     """The image with its alpha ignored, RGB untouched: what the viewport
-    shows. Its background clears to alpha 0 (moderngl's clear() is given
-    three components) and blending writes partial alpha, while the RGB
-    already holds the scene blended over the background colour; so where a
-    grab keeps alpha (Windows) the background came out transparent (#921).
+    shows. The clear now writes alpha 1.0, but blending still writes the
+    partial alpha of whatever translucent geometry (`%` ghosts, `#`
+    highlight ghosts) it drew over that background, while the RGB already
+    holds the scene blended against the background colour; so where a grab
+    keeps alpha (Windows) those pixels came out transparent (#921).
     headless_render.paint_rgba does the same for -o out.png."""
     opaque = _OPAQUE_FORMATS.get(image.format())
     if opaque is not None:

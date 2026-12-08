@@ -1906,7 +1906,13 @@ class SceneRenderer:
         # translucent passes need it to disable depth writes while blending.
         self._active_fbo = fbo
 
-        self._ctx.clear(*(bg_color if bg_color is not None else self.bg_color)[:3])
+        # Alpha is passed explicitly as 1.0: moderngl's Context.clear()
+        # defaults it to 0.0, so a three-component clear left the background
+        # TRANSPARENT -- the RGB was right, but a compositing compositor
+        # (Wayland, and every grab, #921) then let whatever is beneath the
+        # viewport show through instead of the background colour.
+        bg = (bg_color if bg_color is not None else self.bg_color)
+        self._ctx.clear(*bg[:3], 1.0)
         self._ctx.enable(mgl.DEPTH_TEST)
         self._ctx.enable_direct(0x809D)  # GL_MULTISAMPLE
 
@@ -1994,7 +2000,7 @@ class SceneRenderer:
         for eye, view in zip(eyes, (left_view, right_view)):
             eye["msaa"].use()
             self._active_fbo = eye["msaa"]
-            self._ctx.clear(*bg)
+            self._ctx.clear(*bg, 1.0)   # alpha 1.0, as in paint()
             self._paint_scene(view, proj, L_world, extra_paint)
             self._ctx.copy_framebuffer(eye["resolved"], eye["msaa"])
         fbo.use()
