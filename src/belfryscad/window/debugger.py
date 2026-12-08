@@ -270,56 +270,23 @@ class DebugSession(QObject):
             return resolved
 
         def _apply_fast_continue(set_fast_continue):
-            # Tells the evaluator whether it's safe to speed up function
-            # calls with the bytecode VM until the next debug-hook call --
-            # see openscad_cpp_evaluator's Evaluator::setFastContinueBreakpoints
-            # doc comment for the exact contract. Only safe when NONE of
-            # the reasons every checkDebug() checkpoint might be needed
-            # apply right now: no pause requested (a paused-by-request stop
-            # needs to happen at the very next checkpoint, wherever that
-            # is), the session's own initial break-on-first stop already
-            # consumed, and -- for step commands specifically -- only
-            # "over"/"out" are safe, not "into"/"to_child".
-            #
-            # "over"'s and "out"'s own step_hit conditions (below) NEVER
-            # examine anything deeper than self._step_depth: "over" only
-            # cares once execution returns to depth <= step_depth on a
-            # different line, "out" only cares once depth < step_depth.
-            # Whatever happens INSIDE the stepped-over/out-of call is
-            # something we've already decided never to pause on for step
-            # purposes -- exactly like a plain Continue, a function down
-            # there that doesn't contain a currently-set breakpoint is
-            # safe to run compiled (chunkEligibleNow, the C++ side, still
-            # forces the interpreter for any function that DOES contain
-            # one, so a breakpoint reached mid-step is never missed).
-            # "into" and "to_child" both genuinely need the very next
-            # statement-level checkpoint wherever it lands -- including
-            # one level deeper, inside a call the stepped statement makes
-            # -- so they still force the interpreter everywhere, unchanged.
-            #
-            # Called from every hook() exit point, not just once at
-            # start(), because all of these can change on every single
-            # call (a step command starting/finishing, pause() called from
-            # the GUI thread) -- see set_breakpoints's own doc comment for
-            # why breakpoint EDITS specifically don't need their own
-            # separate call here: this reads self._breakpoints fresh every
-            # time anyway.
-            #
-            # hook_skippable (2nd arg): true only for a plain Continue with
-            # no step pending at all -- checkDebug() itself may then skip
-            # calling into Python entirely for a line with no breakpoint,
-            # not just decide VM eligibility (see setFastContinueBreakpoints's
-            # own doc comment). "over"/"out" still pass a real breakpoints
-            # set (their own step_hit logic above is unaffected -- see the
-            # comment above this method), but keep hook_skippable=False:
-            # both need every statement to actually reach the hook so their
-            # own line/depth comparison can run, which a compile-time
-            # breakpoint-location check can't decide in advance the way a
-            # missing breakpoint can.
+            # Tells the evaluator which stops it may run past without
+            # calling this hook (see openscad_cpp_evaluator's
+            # Evaluator::setFastContinueBreakpoints). Every stop must reach
+            # the hook while a pause is requested, before the session's
+            # break-on-first stop, and during "into"/"to_child", which end
+            # at the very next statement wherever it lands. A plain Continue
+            # (hook_skippable) needs only lines with a breakpoint. "over"
+            # and "out" also need every stop at or above the depth they end
+            # at, since step_hit compares line and depth there; deeper stops
+            # with no breakpoint are skipped. Called from every hook() exit
+            # point, since all of this changes call to call; breakpoint
+            # edits need no call of their own (self._breakpoints is read
+            # fresh each time).
             if set_fast_continue is None:
                 return
-            stepping_needs_full_interpreter = self._step_cmd in ("into", "to_child")
-            if stepping_needs_full_interpreter or self._break_on_first or self._pause_requested:
+            needs_every_stop = self._step_cmd in ("into", "to_child")
+            if needs_every_stop or self._break_on_first or self._pause_requested:
                 set_fast_continue(None, False)
             else:
                 # A step over ends at its own depth or shallower, a step out
