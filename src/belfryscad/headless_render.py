@@ -390,13 +390,8 @@ def paint_rgba(ctx, renderer, fbo, opts: _RenderOptions, bodies, read_fbo=None) 
         src = read_fbo
     data = src.read(components=4, alignment=1)
     arr = np.frombuffer(data, dtype=np.uint8).reshape(opts.h, opts.w, 4).copy()
-    # Force the alpha channel opaque, the way the reference's own PNGs are.
-    #
-    # SceneRenderer now clears with alpha 1.0 and uses _BLEND_KEEP_ALPHA so
-    # blended geometry leaves destination alpha untouched, but keep this
-    # clamp defensively so no future pass or hook can leak partial alpha
-    # into exported PNGs (which previously washed BOSL2's expose_anchors()
-    # example out on white pages when viewers double-composited it).
+    # Force the alpha channel opaque, matching OpenSCAD's PNG output, as a
+    # safeguard against any pass or overlay leaving partial alpha in the FBO.
     arr[..., 3] = 255
     return arr[::-1, :, :].tobytes()  # GL reads bottom-to-top; PNG wants top-to-bottom
 

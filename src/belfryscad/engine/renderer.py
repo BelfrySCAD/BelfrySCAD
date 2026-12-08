@@ -27,13 +27,9 @@ _HIGHLIGHT_COLOR = (1.0, 0.20, 0.20, 0.55)
 # model rather than as a backdrop.
 _BACKGROUND_COLOR = (0.62, 0.62, 0.62, 0.35)
 
-# Standard alpha blending for RGB while leaving destination alpha untouched:
-# two-argument (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) also blends the framebuffer's
-# alpha channel (a_src^2 + (1 - a_src) * 1.0 < 1.0), punching semi-transparent
-# holes wherever translucent geometry (color() alpha<1, % ghosts, # highlights,
-# X-ray beam, antialiased labels/lines) is drawn. On compositing display
-# servers (Wayland) those pixels then let whatever lies behind the viewport
-# bleed through.
+# Blend RGB with standard alpha blending while keeping destination alpha
+# untouched (1.0), so translucent passes do not punch holes in the
+# framebuffer alpha on compositing display servers (Wayland).
 _BLEND_KEEP_ALPHA = (mgl.SRC_ALPHA, mgl.ONE_MINUS_SRC_ALPHA, mgl.ZERO, mgl.ONE)
 
 _VERT = """
@@ -1915,12 +1911,9 @@ class SceneRenderer:
         # translucent passes need it to disable depth writes while blending.
         self._active_fbo = fbo
 
-        # Alpha is passed explicitly as 1.0: moderngl's Context.clear()
-        # defaults it to 0.0, so a three-component clear left the background
-        # TRANSPARENT -- the RGB was right, but a compositing compositor
-        # (Wayland, and every grab, #921) then let whatever is beneath the
-        # viewport show through instead of the background colour.
-        bg = (bg_color if bg_color is not None else self.bg_color)
+        # Pass alpha=1.0 explicitly: moderngl's Context.clear() defaults alpha
+        # to 0.0, which makes the viewport transparent on Wayland compositors.
+        bg = bg_color if bg_color is not None else self.bg_color
         self._ctx.clear(*bg[:3], 1.0)
         self._ctx.blend_func = _BLEND_KEEP_ALPHA
         self._ctx.enable(mgl.DEPTH_TEST)
@@ -2010,7 +2003,7 @@ class SceneRenderer:
         for eye, view in zip(eyes, (left_view, right_view)):
             eye["msaa"].use()
             self._active_fbo = eye["msaa"]
-            self._ctx.clear(*bg, 1.0)   # alpha 1.0, as in paint()
+            self._ctx.clear(*bg, 1.0)
             self._paint_scene(view, proj, L_world, extra_paint)
             self._ctx.copy_framebuffer(eye["resolved"], eye["msaa"])
         fbo.use()

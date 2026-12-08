@@ -424,12 +424,9 @@ _OPAQUE_FORMATS = {
 
 
 def opaque_image(image: QImage) -> QImage:
-    """The image with its alpha ignored, RGB untouched: what the viewport
-    shows. SceneRenderer now clears with alpha 1.0 and uses
-    _BLEND_KEEP_ALPHA to leave destination alpha untouched, but this
-    remains as a defensive guard so any grab that keeps alpha (Windows,
-    #921) is guaranteed opaque even if an overlay or hook writes partial
-    alpha. headless_render.paint_rgba does the same for -o out.png."""
+    """Return the image with its alpha ignored and RGB untouched.
+    Safeguard so framebuffer grabs that retain alpha (Windows, #921) are
+    always opaque. headless_render.paint_rgba does the same for -o out.png."""
     opaque = _OPAQUE_FORMATS.get(image.format())
     if opaque is not None:
         image.reinterpretAsFormat(opaque)
