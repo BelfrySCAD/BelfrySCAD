@@ -322,7 +322,12 @@ class DebugSession(QObject):
             if stepping_needs_full_interpreter or self._break_on_first or self._pause_requested:
                 set_fast_continue(None, False)
             else:
-                set_fast_continue(self._breakpoints, self._step_cmd is None)
+                # A step over ends at its own depth or shallower, a step out
+                # only shallower: the evaluator skips calling this hook for
+                # a deeper stop with no breakpoint, so stepping over a call
+                # into a long loop does not come back here once per pass.
+                step_depth = {"over": self._step_depth, "out": self._step_depth - 1}.get(self._step_cmd)
+                set_fast_continue(self._breakpoints, self._step_cmd is None, step_depth)
 
         def hook(line: int, depth: int, *, forced: bool = False, expr_level: bool = False, expr_depth: int = 0,
                  origin: str | None = None, get_frames=None, generate_partial=None,
