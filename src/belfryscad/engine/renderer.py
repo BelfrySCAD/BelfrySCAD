@@ -27,6 +27,11 @@ _HIGHLIGHT_COLOR = (1.0, 0.20, 0.20, 0.55)
 # model rather than as a backdrop.
 _BACKGROUND_COLOR = (0.62, 0.62, 0.62, 0.35)
 
+# Blend RGB with standard alpha blending while keeping destination alpha
+# untouched (1.0), so translucent passes do not punch holes in the
+# framebuffer alpha on compositing display servers (Wayland).
+_BLEND_KEEP_ALPHA = (mgl.SRC_ALPHA, mgl.ONE_MINUS_SRC_ALPHA, mgl.ZERO, mgl.ONE)
+
 _VERT = """
 #version 330 core
 in vec3 in_position;
@@ -1906,7 +1911,11 @@ class SceneRenderer:
         # translucent passes need it to disable depth writes while blending.
         self._active_fbo = fbo
 
-        self._ctx.clear(*(bg_color if bg_color is not None else self.bg_color)[:3])
+        # Pass alpha=1.0 explicitly: moderngl's Context.clear() defaults alpha
+        # to 0.0, which makes the viewport transparent on Wayland compositors.
+        bg = bg_color if bg_color is not None else self.bg_color
+        self._ctx.clear(*bg[:3], 1.0)
+        self._ctx.blend_func = _BLEND_KEEP_ALPHA
         self._ctx.enable(mgl.DEPTH_TEST)
         self._ctx.enable_direct(0x809D)  # GL_MULTISAMPLE
 
@@ -1994,7 +2003,7 @@ class SceneRenderer:
         for eye, view in zip(eyes, (left_view, right_view)):
             eye["msaa"].use()
             self._active_fbo = eye["msaa"]
-            self._ctx.clear(*bg)
+            self._ctx.clear(*bg, 1.0)
             self._paint_scene(view, proj, L_world, extra_paint)
             self._ctx.copy_framebuffer(eye["resolved"], eye["msaa"])
         fbo.use()
@@ -2103,8 +2112,7 @@ class SceneRenderer:
                     # Destination alpha untouched: Qt composites the widget
                     # by it, and blending it turned the fill blue.
                     self._ctx.enable(mgl.BLEND)
-                    self._ctx.blend_func = (mgl.SRC_ALPHA, mgl.ONE_MINUS_SRC_ALPHA,
-                                            mgl.ZERO, mgl.ONE)
+                    self._ctx.blend_func = _BLEND_KEEP_ALPHA
                     self._active_fbo.depth_mask = False
                 buf.vao.render()
                 if see_through:
@@ -2161,7 +2169,7 @@ class SceneRenderer:
 
             translucent.sort(key=_centroid_dist)
             self._ctx.enable(mgl.BLEND)
-            self._ctx.blend_func = mgl.SRC_ALPHA, mgl.ONE_MINUS_SRC_ALPHA
+            self._ctx.blend_func = _BLEND_KEEP_ALPHA
             self._active_fbo.depth_mask = False
             # Two sub-passes, far wall first, rather than culling one away.
             #
@@ -2225,7 +2233,7 @@ class SceneRenderer:
         if self.torch_on and opaque_bufs:
             self._prog["beam_pass"].value = 2
             self._ctx.enable(mgl.BLEND)
-            self._ctx.blend_func = mgl.SRC_ALPHA, mgl.ONE_MINUS_SRC_ALPHA
+            self._ctx.blend_func = _BLEND_KEEP_ALPHA
             self._active_fbo.depth_mask = False
             # Draw only what the opaque pass HID: a reversed depth test picks
             # out fragments behind the surface already on screen. That is the
@@ -2354,7 +2362,7 @@ class SceneRenderer:
         bg_bufs = [buf for buf in drawn if buf.role == "background"]
         if bg_bufs:
             self._ctx.enable(mgl.BLEND)
-            self._ctx.blend_func = mgl.SRC_ALPHA, mgl.ONE_MINUS_SRC_ALPHA
+            self._ctx.blend_func = _BLEND_KEEP_ALPHA
             self._active_fbo.depth_mask = False
             self._ctx.enable(mgl.CULL_FACE)
             # A ghost face coplanar with a solid one (`%cube(10); cube(10);`)
@@ -2390,7 +2398,7 @@ class SceneRenderer:
                    if buf.role in ("highlight", "highlight_ghost")]
         if hi_bufs:
             self._ctx.enable(mgl.BLEND)
-            self._ctx.blend_func = mgl.SRC_ALPHA, mgl.ONE_MINUS_SRC_ALPHA
+            self._ctx.blend_func = _BLEND_KEEP_ALPHA
             self._active_fbo.depth_mask = False
             self._ctx.enable(mgl.CULL_FACE)
             # Same depth tie as the ghost pass: `#` on a body coplanar with
@@ -2618,6 +2626,7 @@ class SceneRenderer:
 
         self._gizmo_prog["mvp"].write(mvp.T.astype(np.float32).tobytes())
         self._ctx.enable(mgl.BLEND)
+        self._ctx.blend_func = _BLEND_KEEP_ALPHA
         # GL_LINE_SMOOTH is intentionally left off here: its coverage-based
         # antialiasing halves the alpha of axis-aligned lines (which fall
         # exactly between pixel columns/rows), washing out the axis colors.
@@ -2666,6 +2675,7 @@ class SceneRenderer:
         )
         self._gizmo_prog["mvp"].write(mvp.T.astype(np.float32).tobytes())
         self._ctx.enable(mgl.BLEND)
+        self._ctx.blend_func = _BLEND_KEEP_ALPHA
         self._ctx.enable_direct(0x0B20)  # GL_LINE_SMOOTH
         vao.render(mgl.LINES)
         self._ctx.disable_direct(0x0B20)
@@ -2771,6 +2781,7 @@ class SceneRenderer:
         perp_axis = [1, 0, 1]  # must match _render_axes
 
         self._ctx.enable(mgl.BLEND)
+        self._ctx.blend_func = _BLEND_KEEP_ALPHA
         # Depth TEST stays on, so a label is still hidden behind solid
         # geometry -- but it writes no depth of its own. A label is a
         # rectangular billboard with a mostly empty texture and nothing
