@@ -92,6 +92,15 @@ class TestRelabelPaths:
         msg = f"ERROR: boom in file {self.TMP}"
         assert relabel(msg, {}) == msg
 
+    @pytest.mark.parametrize("spelling", [
+        "belfryscad-abc123.scad",                       # relative to the main file's dir
+        "../../private/tmp/relab/belfryscad-abc123.scad",  # relative to the working dir
+    ])
+    def test_a_relative_spelling_is_also_matched(self, spelling):
+        # Evaluator 1.64+ prints paths as OpenSCAD does: relative, not absolute.
+        msg = f"WARNING: boom in file {spelling}, line 4"
+        assert relabel(msg, self.LABELS) == "WARNING: boom in file part.scad (unsaved), line 4"
+
     def test_longest_path_wins(self):
         # A directory must never eat a filename nested inside it.
         labels = {"/tmp/a": "DIR", "/tmp/a/b.scad": "FILE"}
