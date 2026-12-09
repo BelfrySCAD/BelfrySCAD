@@ -26,12 +26,25 @@ does two things beyond writing the file:
    startup hook or a scan of anywhere the user did not point us at.
 """
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
 
 _PREFIX = "belfryscad-"
 _SUFFIX = ".scad"
+
+
+def name_in(text: str, path: str, label: str) -> str:
+    """`text` with the temp file `path` called `label`, however the evaluator
+    spelled it: absolute (evaluator before 1.64), or relative to the main
+    file's directory or the working directory, as OpenSCAD prints it."""
+    name = os.path.basename(path)
+    if not name.startswith(_PREFIX):
+        return text.replace(path, label)
+    # The whole path token, whatever leads up to the name; the full path is
+    # tried first, at its own start, so one with spaces in it goes whole too.
+    return re.sub(r"[^\s'\"]*?(?:%s|%s)" % (re.escape(path), re.escape(name)), lambda _: label, text)
 
 # An orphan is by definition old. Anything younger than this could be a
 # concurrently-running instance's live temp -- two BelfrySCAD windows
