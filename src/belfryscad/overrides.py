@@ -18,7 +18,8 @@ from belfryscad.scad_literals import format_value
 
 _OVERWRITTEN = re.compile(
     r"^WARNING: \S+ was assigned on line \d+ but was overwritten in file (.+), line (\d+)$")
-#: realpath of a temp holding appended assignments -> the first such line.
+#: file name of a temp holding appended assignments -> the first such line.
+#: The name alone, since the evaluator may print the path relative (1.64+).
 _appended_from: dict[str, int] = {}
 
 
@@ -34,7 +35,7 @@ def write_temp(source: str, appended: str, near=None) -> str:
         return scad_temp.write_temp_scad(source, near=near)
     text = source + "\n"
     path = scad_temp.write_temp_scad(text + appended, near=near)
-    _appended_from[os.path.realpath(path)] = text.count("\n") + 1
+    _appended_from[os.path.basename(path)] = text.count("\n") + 1
     return path
 
 
@@ -43,9 +44,9 @@ def is_override_warning(msg: str) -> bool:
     m = _OVERWRITTEN.match(msg)
     if not m:
         return False
-    first = _appended_from.get(os.path.realpath(m.group(1)))
+    first = _appended_from.get(os.path.basename(m.group(1)))
     return first is not None and int(m.group(2)) >= first
 
 
 def forget(path) -> None:
-    _appended_from.pop(os.path.realpath(path), None)
+    _appended_from.pop(os.path.basename(path), None)
