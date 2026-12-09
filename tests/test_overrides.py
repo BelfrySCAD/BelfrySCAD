@@ -18,7 +18,7 @@ def temp():
 @pytest.mark.parametrize("spell", [
     lambda p: p,                                    # absolute (evaluator < 1.64)
     os.path.basename,                               # relative to the main file
-    lambda p: os.path.relpath(p, "/"),              # relative to the working dir
+    lambda p: os.path.join("..", "dir", os.path.basename(p)),  # relative to the working dir
 ])
 def test_an_appended_overwrite_is_dropped(temp, spell):
     msg = f'WARNING: "a" was assigned on line 1 but was overwritten in file {spell(temp)}, line 3'
