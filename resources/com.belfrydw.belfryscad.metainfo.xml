@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.107.0" date="2026-12-09">
+      <description>
+        <p>Nested export_as() makes one 3MF object of several named parts; closer parity with OpenSCAD 2026.11</p>
+      </description>
+    </release>
     <release version="1.106.0" date="2026-12-06">
       <description>
         <p>New render_module() function: measures a module's geometry with a call that also parses in OpenSCAD</p>
