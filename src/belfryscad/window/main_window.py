@@ -5397,8 +5397,7 @@ class MainWindow(QMainWindow):
         if not text or not self._path_labels:
             return text
         for path in sorted(self._path_labels, key=len, reverse=True):
-            if path in text:
-                text = text.replace(path, self._path_labels[path])
+            text = scad_temp.name_in(text, path, self._path_labels[path])
         return text
 
     def _display_profile_origin(self, origin) -> str:
@@ -7388,7 +7387,7 @@ class MainWindow(QMainWindow):
         warnings = [m for m in out if m.startswith(("WARNING", "ERROR"))]
         if warnings:
             for m in warnings:
-                self.log(m.replace(tmp, str(tab.file_path or "the unsaved script")))
+                self.log(scad_temp.name_in(m, tmp, str(tab.file_path or "the unsaved script")))
             self.log(f"Replace with Value: the run warned, so check the new value of "
                      f"'{name}'. Undo puts the expression back.")
 
