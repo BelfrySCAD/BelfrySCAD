@@ -723,7 +723,9 @@ def run(ms):
 w = MainWindow(); w.show(); app.processEvents()
 d = tempfile.mkdtemp(); p = os.path.join(d, "t.demo")
 # The default layout: Editor on the left, Debugger on the right, Console at the bottom, nothing on top.
-open(p, "w").write("@mainwin size 1280 720\\n@pause 0.3\\n@viewport left 600\\n@pause 0.4\\n"
+# The smallest text first: the editor is never narrower than 40 characters, at 13 points about 460px
+# on macOS but 750px on Windows, which would stop the left edge short of 600 there.
+open(p, "w").write("@mainwin size 1280 720\\n@editfontsize 6\\n@pause 0.3\\n@viewport left 600\\n@pause 0.4\\n"
                    "@viewport left 500\\n@pause 0.4\\n@viewport right 1000\\n@pause 0.4\\n"
                    "@viewport bottom 450\\n@pause 0.4\\n@viewport top 200\\n@pause 0.4\\n"
                    "@viewport left 1275\\n@pause 0.4\\n@hide editor\\n@viewport left 300\\n")

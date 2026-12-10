@@ -569,6 +569,32 @@ Each frame change re-renders the current file with `$t` set accordingly — `Mai
 | `@super on title.png [over 2s]` | lays an image from the script's folder (`@open`'s path rules) over the whole main window, following it as it resizes. Across, the image scales to the window's width; down, its top and bottom rows the height of the toolbars and status bar keep that height and only the rows between stretch, so an overlay made at 1920x1080 stays on the panes at other sizes (exactly, with the editor and `@view all` scaled to match, when H = 91 + 989 × W/1920 for this layout, e.g. 1728x981); mouse clicks pass through to the window beneath (`_Superimpose`). With `over`, it fades in from transparent over that time, and the demo waits for the fade. A second `@super on` of the same name replaces it; a missing or unreadable image is logged and the demo goes on. Every overlay is removed when the demo finishes or is stopped |
 | `@super off title.png [over 2s]` | removes that overlay, fading it out first with `over`. Not recorded |
 
+An overlay made to fit @mainwin size 1920 1080 will not precisely fit a demo
+with @mainwin size set to an arbitrary 16:9 size.  It is necessary to adjust
+@viewport left to a size proportional to the new size, and choose an appropriate
+type size in the editor pane.  This is because the top and bottom bars of BelfrySCAD
+don't change in size vertically as the window size is changed.  The table below
+shows sizes which result in good fits along with appropriate @viewport left and
+@editfontsize settings.   The fourth column shows the amount of letterboxing that
+results in a true 16:9 screen recording.  @super uses a 3-band selective rescaling
+to accomplish this.
+
+Window sizes where the 1920x1080 @super overlays line up unchanged:
+
+Rule: H = 91 + 989*W/1920,  @viewport left = 900*W/1920,  @editfontsize = 30*W/1920
+W a multiple of 64 gives whole-number values.
+
+| @mainwin size   |  @viewport left | @editfontsize |  points above 16:9 |
+|-----------------|-----------------|---------------|--------------------|
+|1280 750   | 600 | 20 | 30 |
+|1408 816   | 660 | 22 | 24 |
+|1472 849   | 690 | 23 | 21 |
+|1600 915   | 750 | 25 | 15 |
+|1664 948   | 780 | 26 | 12 |
+|1728 981   | 810 | 27 |  9 |
+|1792 1014  | 840 | 28 |  6 |
+|1920 1080  | 900 | 30 |  0 |
+
 During playback, Space, PageDown and Right pause and resume the demo wherever it is, mid-word or mid-camera move. Up and Down speed it up and slow it down by a quarter each press, between 0.25x and 4x, shown in the status bar; what is left of the current wait is rescaled at once, while a camera move already under way keeps its pace. Esc stops it and keeps what it typed. While a demo plays it owns the keyboard: every other plain key is dropped, menu shortcuts included, so a presenter remote's other buttons (F5 for "start slideshow", which is Preview here; B or . for a black screen) change nothing (#1082). Keys with Cmd, Ctrl or Alt are left alone, so Quit still works. The script is checked before anything runs, and a line it can't read is reported on the console by number. Text is inserted through a `QTextCursor`, not as key presses, so the editor's auto-indent and bracket closing don't change what the script says. Each step schedules the next on one single-shot timer, which is what lets a pause land anywhere.
 
 **File ▸ Record Demo Script** writes a script from what you do; choose it again to stop, and the script opens in a new tab named `demo.demo`, ready to tidy and play; Save As opens on All Files there, so the name stays `.demo` (#1107). It records what you did, not where you clicked: the text typed, Preview and Render (`MainWindow._render` tells the recorder), named views (`Viewport.view_preset_chosen`), camera moves as a `@rotate` and `@zoom` once the camera has been still for 0.4 s, and idle gaps of a second or more as `@pause`, rounded to half seconds. Text is recorded as a diff between those moments (`text_steps`: the common prefix and suffix kept, the middle deleted and retyped, with `@goto` only where the cursor has to move), so the demo types at its own `@rate`, however fast or slowly you typed. A file opened while recording is written as `@open`, relative to the folder of the file in front when recording began (or the Open dialog's folder), which is where Save As offers to put the script. Consecutive `@goto` or `@scroll` lines are written as the last of them, `@pause` lines as their total, and `@type` lines as one (`merge_lines`). Recording works in the tab in front, and the script opens with a `@tab` naming it, so Play from the script tab types back into that tab. It follows you as you work: switching tabs is a `@tab`, File ▸ New a `@new`, a cursor moved by clicking or arrow keys a `@goto` and a scroll by hand a `@scroll`, each once it has been still for 0.4 s. A scroll that typing or a cursor move caused is not recorded, since replaying those scrolls the same way. Pans are not recorded, since the player has no way to play them back, and `@pause key` is left for you to put in.
