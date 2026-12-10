@@ -31,6 +31,16 @@ Return. A directive may end in a `//` comment.
                              crosshairs (Cmd+1, 2, 3); @hide turns it off
     @mainwin size 1280 800   resize the main window
     @mainwin position 100 100  move it
+    @viewport left 600       resize the panes docked on the left so the 3D
+                             view's left edge is at x = 600 in the window
+    @viewport right 1500     ... its right edge at x = 1500 (panes on the right)
+    @viewport top 100        ... its top edge at y = 100 (panes at the top)
+    @viewport bottom 900     ... its bottom edge at y = 900 (panes at the bottom);
+                             x and y are from the window's top-left corner
+    @editfontsize 16         set the editor's text to 16 points (6 or more),
+                             as Cmd/Ctrl +/- would but to any size; not saved
+    @projection ortho        draw the 3D view orthographic (or `perspective`),
+                             as View > Perspective would; not saved
     @set width 30            set a Customizer parameter, as its control would
     @pause 3                 wait 3 seconds
     @pause key               wait for Space (or a presenter remote's "next")
@@ -41,12 +51,21 @@ Return. A directive may end in a `//` comment.
     @rotate 30 20 over 1.5s  swing to azimuth 30, elevation 20
     @zoom 1.5 over 1s        zoom in 1.5x (below 1 zooms out)
     @zoom 2 at 10 0 5        ... ending centred on the point [10, 0, 5]
+    @super on title.png      lay an image from the script's folder over the
+                             whole main window, stretched to its size; the
+                             image's top and bottom rows the height of the
+                             toolbars and status bar keep that height, so it
+                             stays on the panes at any window size
+    @super on title.png over 2s   ... fading it in over 2 seconds
+    @super off title.png [over 2s]  remove it (fading it out first)
 
 During playback Space pauses and resumes wherever the demo is, Up and
 Down speed it up and slow it down, and Esc stops it, keeping what it typed.
 
 File > Record Demo Script writes one of these from what you do: see
 DemoRecorder below.
+
+Lining @super overlays up at other window sizes: see docs/editor.md.
 """
 
 import os
@@ -55,8 +74,9 @@ import time
 
 import numpy as np
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QTimer, QVariantAnimation
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QDockWidget, QToolBar, QWidget
 
 #: Pane names for @show, @hide and @scroll, and their MainWindow docks.
 PANES = {"editor": "_editor_dock", "console": "_console_dock", "customizer": "_customizer_dock",
@@ -67,6 +87,16 @@ PANES = {"editor": "_editor_dock", "console": "_console_dock", "customizer": "_c
 TOGGLES = {"edges": "_act_show_edges", "axes": "_act_show_axes", "crosshairs": "_act_show_cross"}
 
 VIEWS = ("top", "bottom", "left", "right", "front", "back", "iso", "all", "center")
+
+#: @viewport's edges: the dock area beside each, the direction its panes
+#: resize in, and whether they grow (+1) or shrink (-1) as the edge moves
+#: right or down.
+_VIEWPORT_EDGES = {
+    "left": (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.Orientation.Horizontal, 1),
+    "right": (Qt.DockWidgetArea.RightDockWidgetArea, Qt.Orientation.Horizontal, -1),
+    "top": (Qt.DockWidgetArea.TopDockWidgetArea, Qt.Orientation.Vertical, 1),
+    "bottom": (Qt.DockWidgetArea.BottomDockWidgetArea, Qt.Orientation.Vertical, -1),
+}
 DEFAULT_RATE = 8.0
 #: How long Viewport.animate_camera_to swings to a named view.
 VIEW_MS = 350
@@ -115,6 +145,10 @@ def parse(text: str) -> list[tuple]:
                 raise DemoScriptError(f"Line {n}: @{verb} {name}: {problem}")
             steps.append((verb, name))
             continue
+        m = re.match(r"@super\s+(on|off)(\s|$)", line, re.IGNORECASE)
+        if m:
+            steps.append(_super_step(n, m.group(1).lower(), line[m.end():]))
+            continue
         body, ms = _split_over(line[1:].split("//", 1)[0].strip())
         name, *args = body.split() or [""]
         try:
@@ -138,6 +172,16 @@ def _set_step(n, rest):
         if parsed is not None:
             return ("set", m.group(1), parsed)
     raise DemoScriptError(f"Line {n}: can't read '@set{rest}'")
+
+
+def _super_step(n, which, rest):
+    """@super on|off NAME [over Ns]: NAME may hold spaces, or be quoted."""
+    body, ms = _split_over(rest.split("//", 1)[0].strip())
+    name = _open_name(body)
+    problem = _bad_name(name)
+    if problem:
+        raise DemoScriptError(f"Line {n}: @super {which} {name}: {problem}")
+    return ("super", which == "on", name, ms)
 
 
 def _open_name(rest):
@@ -183,7 +227,7 @@ def open_path(base, name, verb="open"):
         path = os.path.realpath(os.path.join(root, name))
         if os.path.commonpath([root, path]) != root:
             problem = "outside the script's folder"
-        elif verb == "open" and not os.path.isfile(path):
+        elif verb != "export" and not os.path.isfile(path):
             problem = "no such file"
         elif verb == "export" and not os.path.isdir(os.path.dirname(path)):
             problem = "no such folder"
@@ -238,6 +282,15 @@ def _directive(name, args, ms):
         if args[0].lower() == "size" and (a <= 0 or b <= 0):
             raise ValueError(name)
         return ("mainwin", args[0].lower(), a, b)
+    # 6 is the smallest the editor's own zoom goes (CodeEditor._MIN_POINT_SIZE)
+    if name == "editfontsize" and len(args) == 1 and ms is None and float(args[0]) >= 6:
+        return ("editfontsize", float(args[0]))
+    if (name == "projection" and len(args) == 1 and ms is None
+            and args[0].lower() in ("ortho", "orthographic", "perspective")):
+        return ("projection", args[0].lower() != "perspective")
+    if (name == "viewport" and len(args) == 2 and args[0].lower() in _VIEWPORT_EDGES
+            and ms is None and int(args[1]) >= 0):
+        return ("viewport", args[0].lower(), int(args[1]))
     if name == "pause" and args == ["key"]:
         return ("pause", None)
     if name == "pause" and len(args) == 1 and float(args[0]) >= 0:
@@ -287,6 +340,7 @@ class DemoPlayer(QObject):
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._tick)
         self._remaining = None
+        self._supers = {}           # @super name -> its _Superimpose
 
     def start(self):
         QApplication.instance().installEventFilter(self)
@@ -299,6 +353,10 @@ class DemoPlayer(QObject):
         self._timer.stop()
         if self._anim is not None:
             self._anim.stop()
+        # every overlay, one fading out included: none outlives the demo
+        for overlay in self._win.findChildren(_Superimpose):
+            overlay.deleteLater()
+        self._supers.clear()
         QApplication.instance().removeEventFilter(self)
         self._win.log("Demo finished." if finished else "Demo stopped.")
         if self._win._demo_player is self:
@@ -533,6 +591,37 @@ class DemoPlayer(QObject):
                                                   Qt.DockWidgetArea.BottomDockWidgetArea)
             win.resizeDocks([dock], [size], Qt.Orientation.Vertical if across else Qt.Orientation.Horizontal)
 
+    def _do_viewport(self, edge, at, tries=0):
+        """Resize the panes docked on that side of the viewport until its
+        `edge` is at `at`: x for left and right, y for top and bottom, both
+        from the main window's top-left corner, as an overlay is drawn.
+        Measured and corrected a few times: resizeDocks lands only once laid
+        out, and a pane's minimum size or the viewport's can stop it short."""
+        win = self._win
+        area, across, grows = _VIEWPORT_EDGES[edge]
+        vp = self._viewport()
+        corner = vp.mapTo(win, QPoint(0, 0))
+        now = {"left": corner.x(), "right": corner.x() + vp.width(),
+               "top": corner.y(), "bottom": corner.y() + vp.height()}[edge]
+        docks = [d for d in win.findChildren(QDockWidget)
+                 if d.isVisible() and not d.isFloating() and win.dockWidgetArea(d) == area]
+        if now == at or not docks or tries >= 4:
+            if now != at:
+                why = f"no pane is docked on its {edge}" if not docks else "the panes' minimum sizes stop it"
+                win.log(f"Demo: @viewport {edge} {at}: the viewport's {edge} edge is at {now}; {why}.")
+            self._schedule(0)
+            return
+        # The panes beside the viewport: on its left those reaching furthest
+        # right, on its right those starting furthest left, and so on
+        g = {d: d.geometry() for d in docks}
+        reach = {"left": lambda r: r.x() + r.width(), "right": lambda r: -r.x(),
+                 "top": lambda r: r.y() + r.height(), "bottom": lambda r: -r.y()}[edge]
+        nearest = max(reach(r) for r in g.values())
+        beside = [d for d in docks if reach(g[d]) == nearest]
+        size = (lambda d: d.width()) if across == Qt.Orientation.Horizontal else (lambda d: d.height())
+        win.resizeDocks(beside, [size(d) + grows * (at - now) for d in beside], across)
+        QTimer.singleShot(50, lambda: self._do_viewport(edge, at, tries + 1))
+
     def _do_mainwin(self, what, a, b):
         if what == "size":
             self._win.resize(a, b)
@@ -558,6 +647,31 @@ class DemoPlayer(QObject):
 
     def _do_rate(self, cps):
         self._rate = cps
+        self._schedule(0)
+
+    def _do_editfontsize(self, size):
+        editor = self._win._current_editor()
+        if editor is None:
+            self._win.log("Demo: no editor for @editfontsize.")
+        else:
+            editor.set_font_size(size)
+        self._schedule(0)
+
+    def _do_projection(self, ortho):
+        win, vp = self._win, self._viewport()
+        if vp._ortho_locked:
+            win.log("Demo: this 3D view is always orthographic; @projection left it alone.")
+        else:
+            # Like View > Perspective, menu and buttons included, except that
+            # the preference saved at quit stays what it was before the demo.
+            if win._perspective_pref is None:
+                win._perspective_pref = win._act_perspective.isChecked()
+            win._act_perspective.blockSignals(True)
+            win._act_perspective.setChecked(not ortho)
+            win._act_perspective.blockSignals(False)
+            vp._renderer.camera.orthographic = ortho
+            vp.refresh_perspective_icon()
+            vp.update()
         self._schedule(0)
 
     def _do_pause(self, seconds):
@@ -611,6 +725,51 @@ class DemoPlayer(QObject):
         self._deleting = len(text)
         self._schedule(1000 / self._rate)
 
+    def _do_super(self, on, name, ms):
+        old = self._supers.pop(name, None)
+        if not on:
+            if old is None:
+                self._win.log(f"Demo: no @super {name} to take off.")
+                self._schedule(0)
+            elif ms is None:
+                old.deleteLater()
+                self._schedule(0)
+            else:
+                self._fade(old, 1.0, 0.0, ms, old.deleteLater)
+            return
+        if old is not None:
+            old.deleteLater()           # a second @super on of one name replaces it
+        try:
+            path = open_path(self._base, name, "super")
+        except DemoScriptError as e:
+            self._win.log(f"ERROR: Demo: {e}")
+            self._schedule(0)
+            return
+        pixmap = QPixmap(path)
+        if pixmap.isNull():
+            self._win.log(f"ERROR: Demo: @super {name}: not an image Qt can read.")
+            self._schedule(0)
+            return
+        overlay = _Superimpose(self._win, pixmap)
+        self._supers[name] = overlay
+        if ms is None:
+            self._schedule(0)
+        else:
+            overlay.set_opacity(0.0)
+            self._fade(overlay, 0.0, 1.0, ms)
+
+    def _fade(self, overlay, a, b, ms, then=None):
+        anim = QVariantAnimation(self)
+        anim.setStartValue(a)
+        anim.setEndValue(b)
+        anim.setDuration(max(1, int(ms / self._speed)))
+        anim.valueChanged.connect(overlay.set_opacity)
+        if then is not None:
+            anim.finished.connect(then)
+        anim.finished.connect(self._zoom_done)
+        self._anim = anim
+        anim.start()
+
     def _do_rotate(self, az, el, ms):
         vp = self._viewport()
         vp.animate_camera_to(az, el, duration_ms=max(1, int(ms / self._speed)))
@@ -663,6 +822,76 @@ class DemoPlayer(QObject):
     def _zoom_done(self):
         self._anim = None
         self._schedule(0)
+
+
+class _Superimpose(QWidget):
+    """@super's image: a child covering the whole main window, the image
+    stretched to fit it, following the window as it resizes, and passing
+    the mouse through to what is beneath."""
+
+    def __init__(self, window, pixmap):
+        super().__init__(window)
+        self._pixmap = pixmap
+        self._opacity = 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setGeometry(window.rect())
+        window.installEventFilter(self)
+        self.show()
+        self.raise_()
+
+    def set_opacity(self, value):
+        self._opacity = float(value)
+        self.update()
+
+    def eventFilter(self, obj, event):
+        if obj is self.parent() and event.type() == QEvent.Type.Resize:
+            self.setGeometry(obj.rect())
+        return False
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setOpacity(self._opacity)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        w, h = self.width(), self.height()
+        pw, ph = self._pixmap.width(), self._pixmap.height()
+        top, bottom = _window_bands(self.parent())
+        if top + bottom >= min(h, ph):
+            p.drawPixmap(self.rect(), self._pixmap)     # no room for bands: just stretch
+        else:
+            # The image is a picture of the window as it was authored, one
+            # image pixel to one window pixel. The toolbars above and the
+            # status bar below keep their height whatever the window's size,
+            # so those rows are drawn at their own height and only the rows
+            # between them stretch; across, the whole image scales.
+            for (sy, sh), (dy, dh) in (((0, top), (0, top)),
+                                       ((top, ph - top - bottom), (top, h - top - bottom)),
+                                       ((ph - bottom, bottom), (h - bottom, bottom))):
+                if sh > 0 and dh > 0:
+                    p.drawPixmap(QRect(0, dy, w, dh), self._pixmap, QRect(0, sy, pw, sh))
+        p.end()
+
+
+def _window_bands(window):
+    """The heights of the main window's fixed-height strips: (top, bottom).
+    Top is everything above the panes (menu bar inside the window, toolbars
+    along the top); bottom is the status bar and any toolbars along the
+    bottom. Neither changes height when the window is resized."""
+    top, bottom_y = 0, window.height()
+    menu = window.menuWidget()
+    if menu is not None and menu.isVisible() and not getattr(menu, "isNativeMenuBar", lambda: False)():
+        top = menu.geometry().bottom() + 1
+    for tb in window.findChildren(QToolBar):
+        if tb.parent() is not window or not tb.isVisible() or tb.isFloating():
+            continue
+        area = window.toolBarArea(tb)
+        if area == Qt.ToolBarArea.TopToolBarArea:
+            top = max(top, tb.geometry().bottom() + 1)
+        elif area == Qt.ToolBarArea.BottomToolBarArea:
+            bottom_y = min(bottom_y, tb.geometry().top())
+    status = window.statusBar()
+    if status.isVisible():
+        bottom_y = min(bottom_y, status.geometry().top())
+    return top, window.height() - bottom_y
 
 
 # -- recording -------------------------------------------------------------

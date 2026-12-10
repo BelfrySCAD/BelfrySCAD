@@ -548,6 +548,9 @@ Each frame change re-renders the current file with `$t` set accordingly — `Mai
 | `@show customizer` / `@hide console` | shows or hides a docked pane: `editor console customizer debugger animate ai testing docs colors` (`PANES`). Recorded from the dock's `visibilityChanged` when `isHidden()` really changes, so switching between tabified docks is not a show |
 | `@show customizer 300` | also sizes the pane: 300 px wide, or high for one docked at the top or bottom (`QMainWindow.resizeDocks`, run once the dock is laid out), or the floating window's width. A pane can't grow past the room the window's other panes and the viewport leave it |
 | `@mainwin size 1280 800` / `@mainwin position 100 100` | resizes or moves the main window. The recorder writes both once, after the opening `@tab` and `@rate`, as the window was when recording began; following its resizes also caught the window growing itself on Windows and Linux as its contents' minimum width grew |
+| `@editfontsize 8.5` | sets the editor's text to 8.5 points (`CodeEditor.set_font_size`), as Cmd/Ctrl +/- do but to any size of 6 or more, fractions included -- so a demo played at a smaller `@mainwin size` can scale its text to match, finer than the whole-point zoom steps allow. The tab in front only, and not saved, as with the zoom; not recorded |
+| `@projection ortho` | draws the 3D view orthographic (`ortho` or `orthographic`) or in perspective (`perspective`), as View > Perspective does, toolbar and viewport buttons included -- so a demo, and any overlay drawn to match it, looks the same whatever projection the machine playing it was left in. Not saved: quitting keeps the Perspective preference from before the demo, unless you pick one yourself afterwards. A 2D editor's always-orthographic view is left alone. `over` is rejected, and it isn't recorded |
+| `@viewport left 600` / `right 1500` / `top 100` / `bottom 900` | moves that edge of the 3D view to x = 600 (left, right) or y = 100 (top, bottom), measured from the main window's top-left corner as an overlay is drawn, in the units of `@mainwin size`. It resizes the panes docked on that side of the viewport (`QMainWindow.resizeDocks`), then measures and corrects up to four times, since a resize lands only once laid out. A right or bottom edge flush with the window is its width or height. If no pane is docked on that side, or minimum sizes stop it short, it says where the edge ended up in the console. For lining a demo up with an overlay at any `@mainwin size`; not recorded |
 | `@scroll customizer 40%` | scrolls a pane's main scrolling area (`pane_scrollbar`: the largest visible one in the dock) to 40% of its range; `end` is 100%. A percentage, so it holds at any window size. Recorded only while the pointer is over the pane, so the console scrolling itself as output arrives is not |
 | `@set width 30` | sets a Customizer parameter through `CustomizerPane.set_parameter`, as its control would: every copy of the control moves, the value is set (the source is untouched, #1146), and Automatic update previews as usual. The value is a literal a control holds (number, `true`/`false`, `"string"`, vector of up to 4). Recorded from the pane's `parameter_set` signal; consecutive `@set`s of one parameter, as a slider drags, merge into the last |
 | `@tab 2` | switches to the second tab; a tab that doesn't exist is logged and skipped |
@@ -563,6 +566,34 @@ Each frame change re-renders the current file with `$t` set accordingly — `Mai
 | `@rotate 30 20 over 1.5s` | swings to azimuth 30, elevation 20 (1 s if `over` is left off) |
 | `@zoom 1.5 over 1s` | zooms in 1.5 times; a value below 1 zooms out (0.5 s if `over` is left off) |
 | `@zoom 2 at 10 0 5` | zooms, ending centred on the point [10, 0, 5]; the recorder adds `at` when a zoom toward the pointer moved the centre |
+| `@super on title.png [over 2s]` | lays an image from the script's folder (`@open`'s path rules) over the whole main window, following it as it resizes. Across, the image scales to the window's width; down, its top and bottom rows the height of the toolbars and status bar keep that height and only the rows between stretch, so an overlay made at 1920x1080 stays on the panes at other sizes (exactly, with the editor and `@view all` scaled to match, when H = 91 + 989 × W/1920 for this layout, e.g. 1728x981); mouse clicks pass through to the window beneath (`_Superimpose`). With `over`, it fades in from transparent over that time, and the demo waits for the fade. A second `@super on` of the same name replaces it; a missing or unreadable image is logged and the demo goes on. Every overlay is removed when the demo finishes or is stopped |
+| `@super off title.png [over 2s]` | removes that overlay, fading it out first with `over`. Not recorded |
+
+An overlay made to fit @mainwin size 1920 1080 will not precisely fit a demo
+with @mainwin size set to an arbitrary 16:9 size.  It is necessary to adjust
+@viewport left to a size proportional to the new size, and choose an appropriate
+type size in the editor pane.  This is because the top and bottom bars of BelfrySCAD
+don't change in size vertically as the window size is changed.  The table below
+shows sizes which result in good fits along with appropriate @viewport left and
+@editfontsize settings.   The fourth column shows the amount of letterboxing that
+results in a true 16:9 screen recording.  @super uses a 3-band selective rescaling
+to accomplish this.
+
+Window sizes where the 1920x1080 @super overlays line up unchanged:
+
+Rule: H = 91 + 989*W/1920,  @viewport left = 900*W/1920,  @editfontsize = 30*W/1920
+W a multiple of 64 gives whole-number values.
+
+| @mainwin size   |  @viewport left | @editfontsize |  points above 16:9 |
+|-----------------|-----------------|---------------|--------------------|
+|1280 750   | 600 | 20 | 30 |
+|1408 816   | 660 | 22 | 24 |
+|1472 849   | 690 | 23 | 21 |
+|1600 915   | 750 | 25 | 15 |
+|1664 948   | 780 | 26 | 12 |
+|1728 981   | 810 | 27 |  9 |
+|1792 1014  | 840 | 28 |  6 |
+|1920 1080  | 900 | 30 |  0 |
 
 During playback, Space, PageDown and Right pause and resume the demo wherever it is, mid-word or mid-camera move. Up and Down speed it up and slow it down by a quarter each press, between 0.25x and 4x, shown in the status bar; what is left of the current wait is rescaled at once, while a camera move already under way keeps its pace. Esc stops it and keeps what it typed. While a demo plays it owns the keyboard: every other plain key is dropped, menu shortcuts included, so a presenter remote's other buttons (F5 for "start slideshow", which is Preview here; B or . for a black screen) change nothing (#1082). Keys with Cmd, Ctrl or Alt are left alone, so Quit still works. The script is checked before anything runs, and a line it can't read is reported on the console by number. Text is inserted through a `QTextCursor`, not as key presses, so the editor's auto-indent and bracket closing don't change what the script says. Each step schedules the next on one single-shot timer, which is what lets a pause land anywhere.
 
