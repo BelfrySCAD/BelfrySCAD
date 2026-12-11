@@ -1254,10 +1254,19 @@ class FindBar(QWidget):
         # overwritten and Match Case never did anything.
         flags = QTextDocument.FindFlag.FindCaseSensitively if self._btn_case.isChecked() \
             else QTextDocument.FindFlag(0)
-        c = doc.find(pattern, 0, flags)
-        while not c.isNull():
+        # Step the scan by a position that always moves forward. Resuming
+        # from the match itself puts a ZERO-WIDTH match back where it
+        # started, so ``^``, ``\b``, ``a*`` or ``(?=x)`` returned the same
+        # position forever and the editor froze on the first keystroke of a
+        # regexp (#1200). Qt's own find-next skips an empty match the same
+        # way, by one character.
+        pos = 0
+        while True:
+            c = doc.find(pattern, pos, flags)
+            if c.isNull():
+                break
             self._matches.append(c)
-            c = doc.find(pattern, c, flags)
+            pos = c.selectionEnd() if c.hasSelection() else c.position() + 1
 
         if not self._matches:
             self._match_label.setText("No results")
