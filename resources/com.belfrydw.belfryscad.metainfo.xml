@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.108.0" date="2026-12-11">
+      <description>
+        <p>Demo scripts can lay images over the window (@super) and set the editor's text size, the viewport's edges and the projection; Find no longer freezes on a regular expression that matches nothing</p>
+      </description>
+    </release>
     <release version="1.107.0" date="2026-12-09">
       <description>
         <p>Nested export_as() makes one 3MF object of several named parts; closer parity with OpenSCAD 2026.11</p>
