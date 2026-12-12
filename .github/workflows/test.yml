@@ -1,12 +1,40 @@
 name: Tests
 
+# Pull requests only. Branch protection makes a PR be up to date with main
+# before it merges, so main after the merge is exactly the tree its PR run
+# tested: a push run repeated that run, ~8 minutes on three runners, on
+# every merge.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 jobs:
+  # A release PR changes nothing but BelfrySCAD's own version (see
+  # version_only_change.py, shared with the probe workflows), which no test
+  # can see: skip the platforms, and let the "test" gate pass.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Is this only a version bump?
+        id: gate
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if python3 .github/scripts/version_only_change.py "$(git merge-base "$PR_BASE" "$PR_HEAD")" "$PR_HEAD"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Only BelfrySCAD's own version changed; the platform tests are skipped."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
   platforms:
+    needs: changes
+    if: needs.changes.outputs.skip != 'true'
     # macOS and Windows were only ever built by release.yml, which runs
     # briefcase but never pytest -- so the suite had never run on either,
     # on a project mostly developed on macOS. macos-latest is arm64, which
@@ -41,12 +69,16 @@ jobs:
   # with all three platforms green -- which is precisely what happened.
   # This gate keeps that name stable however the matrix changes.
   test:
-    needs: platforms
+    needs: [changes, platforms]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check every platform passed
         run: |
+          if [ "${{ needs.changes.outputs.skip }}" = "true" ] && [ "${{ needs.platforms.result }}" = "skipped" ]; then
+            echo "version-only change: nothing to test"
+            exit 0
+          fi
           if [ "${{ needs.platforms.result }}" != "success" ]; then
             echo "platform matrix: ${{ needs.platforms.result }}"
             exit 1
