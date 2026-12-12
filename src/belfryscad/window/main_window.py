@@ -2257,6 +2257,7 @@ class MainWindow(QMainWindow):
         self._add_action(help_menu, "&Font List…", lambda: show_font_list(self))
         self._add_action(help_menu, "&Color List", self._show_color_list)
         self._add_action(help_menu, "Show &Library Folder", self._show_library_folder)
+        self._add_action(help_menu, "Li&brary Info…", self._show_library_info)
         help_menu.addSeparator()
         self._add_action(help_menu, "&Welcome Screen…", self.show_welcome)
         self._add_action(help_menu, "Show Release &Notes…", lambda: show_release_notes(self))
@@ -4633,6 +4634,12 @@ class MainWindow(QMainWindow):
     def _show_library_folder(self):
         from belfryscad.window.library_manager import show_library_folder
         self.log(f"Library folder: {show_library_folder()}")
+
+    def _show_library_info(self):
+        from belfryscad.window.library_manager import show_library_info
+        tab = self._current_tab()
+        path = tab.file_path if tab is not None else None
+        show_library_info(self, Path(path).parent if path else None)
 
     def _open_library_manager(self):
         from belfryscad.window.library_manager import LibraryManagerWindow

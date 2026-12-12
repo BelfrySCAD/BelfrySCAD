@@ -108,6 +108,30 @@ def _leading_comment(path: Path, limit: int = 140) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+def show_library_info(parent=None, file_dir: Path | None = None):
+    """Help ▸ Library Info…: the folders searched for libraries, in order,
+    and which copy of each library is used. Modeless and self-deleting."""
+    from PySide6.QtGui import QFontDatabase
+    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QVBoxLayout
+    from belfryscad.scad_deps import library_info
+
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Library Info")
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    text = QPlainTextEdit(library_info(file_dir))
+    text.setReadOnly(True)
+    text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    text.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    buttons.rejected.connect(dlg.close)
+    layout = QVBoxLayout(dlg)
+    layout.addWidget(text)
+    layout.addWidget(buttons)
+    dlg.resize(720, 420)
+    dlg.show()
+    return dlg
+
+
 def _uncatalogued_libraries(lib_dir: Path, catalog: list[dict]) -> list[dict]:
     """Libraries put in the libraries folder by hand, in the catalogue's
     shape, so Use Library offers them too (#887). Every .scad file is
@@ -803,6 +827,16 @@ class LibraryManagerWindow(QDialog):
         self._versions.set(name, version, commit)
         self._retagged.discard(name)
         self._status_label.setText(f"Installed {name} {version}")
+        from belfryscad.scad_deps import hidden_by
+        lib = next((lib for lib in self._catalog if lib["name"] == name), {})
+        install_as = lib.get("install_as", name)
+        if (other := hidden_by(install_as)) is not None:
+            QMessageBox.warning(
+                self, "Library Not Used",
+                f"{name} was installed in {_library_dir()}, but the copy of {install_as} in "
+                f"{other} will be used instead: OPENSCADPATH lists that folder, and it is "
+                "searched first.\n\nUpdate or remove that copy, or remove the folder from "
+                "OPENSCADPATH. Help ▸ Library Info… lists every folder searched.")
 
     @Slot(str)
     def _on_download_error(self, msg: str):

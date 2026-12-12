@@ -67,6 +67,57 @@ def _library_dirs() -> list[Path]:
     return [Path(part) for part in env.split(os.pathsep) if part] + [user_library_dir()]
 
 
+def library_info(file_dir: Path | None = None) -> str:
+    """Help ▸ Library Info: every folder `use <NAME/...>` searches, in
+    order, and the libraries in each -- marking a library hidden by a copy
+    of the same name in an earlier folder, since the first one found wins.
+    Help ▸ Show Library Folder opens only the user's folder, so a stale
+    copy on OPENSCADPATH was loaded with nothing saying so (BOSL2#2127).
+    """
+    env = [Path(p) for p in os.environ.get("OPENSCADPATH", "").split(os.pathsep) if p]
+    dirs = ([(file_dir, "the current file's folder")] if file_dir else []) + \
+        [(d, "OPENSCADPATH") for d in env] + [(user_library_dir(), "your library folder")]
+    lines = ["Libraries are searched for in these folders, in this order.",
+             "The first copy of a library found is the one used.", ""]
+    if not env:
+        lines[1:1] = ["OPENSCADPATH is not set."]
+    # Windows paths and names ignore case; the same folder listed twice is
+    # searched once.
+    win = sys.platform == "win32"
+    key = (lambda x: os.path.normcase(os.path.abspath(x))) if win else str
+    fold = str.casefold if win else str
+    once: dict[str, tuple[Path, str]] = {}
+    for d, source in dirs:
+        once.setdefault(key(d), (d, source))
+    seen: dict[str, Path] = {}
+    for i, (d, source) in enumerate(once.values(), 1):
+        lines.append(f"{i}. {d}  ({source})")
+        try:
+            names = sorted(e.name for e in d.iterdir() if e.is_dir() and not e.name.startswith("."))
+        except OSError:
+            lines += ["     (does not exist)", ""]
+            continue
+        if not names:
+            lines.append("     (no libraries)")
+        for name in names:
+            if fold(name) in seen:
+                lines.append(f"     {name}  -- NOT USED: hidden by the copy in {seen[fold(name)]}")
+            else:
+                seen[fold(name)] = d
+                lines.append(f"     {name}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def hidden_by(name: str) -> Path | None:
+    """The OPENSCADPATH folder whose copy of library `name` would be used
+    instead of one installed in the user's library folder, or None."""
+    for part in os.environ.get("OPENSCADPATH", "").split(os.pathsep):
+        if part and (Path(part) / name).is_dir():
+            return Path(part)
+    return None
+
+
 def _resolve(target: str, base_dir: Path) -> Path | None:
     """Where `target` really lives, searched the way OpenSCAD searches.
 
