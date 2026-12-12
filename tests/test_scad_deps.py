@@ -221,3 +221,24 @@ def test_windows_library_dir_is_where_windows_says_documents_is():
     buf = ctypes.create_unicode_buffer(260)
     assert ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0
     assert user_library_dir() == Path(buf.value) / "OpenSCAD" / "libraries"
+
+
+def test_library_info_marks_a_copy_hidden_by_an_earlier_folder(tmp_path, monkeypatch):
+    """BOSL2#2127: a stale BOSL2 on OPENSCADPATH was loaded while the
+    library folder held a newer one, and nothing said which was used."""
+    from belfryscad import scad_deps
+    stale, user = tmp_path / "stale", tmp_path / "user"
+    (stale / "BOSL2").mkdir(parents=True)
+    (user / "BOSL2").mkdir(parents=True)
+    (user / "NopSCADlib").mkdir()
+    monkeypatch.setenv("OPENSCADPATH", str(stale))
+    monkeypatch.setattr(scad_deps, "user_library_dir", lambda: user)
+    text = scad_deps.library_info(tmp_path / "missing")
+    assert text.index(str(tmp_path / "missing")) < text.index(str(stale)) < text.index(str(user))
+    assert "(does not exist)" in text
+    assert f"BOSL2  -- NOT USED: hidden by the copy in {stale}" in text
+    assert "NopSCADlib\n" in text
+    assert scad_deps.hidden_by("BOSL2") == stale
+    assert scad_deps.hidden_by("NopSCADlib") is None
+    monkeypatch.delenv("OPENSCADPATH")
+    assert "OPENSCADPATH is not set." in scad_deps.library_info()
