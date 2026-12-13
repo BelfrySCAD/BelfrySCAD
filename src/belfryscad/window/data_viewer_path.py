@@ -1341,6 +1341,7 @@ class _PathViewport(BackgroundImageViewportMixin, Viewport):
 
     def __init__(self, path_value: list, is_2d: bool, parent=None, editable: bool = False):
         super().__init__(parent, selectable=False, pan_speed=2.0, orientation_cube=not is_2d)
+        self._renderer.edge_rulers = is_2d   # #1203
         cam = self._renderer.camera
         cam.fov = 45.0
         self._renderer.line_width = 2.0   # device px; drawn wide by the renderer, not GL

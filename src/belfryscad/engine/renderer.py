@@ -1294,6 +1294,10 @@ class SceneRenderer:
         # visible grid.
         self.show_grid: bool = False
         self.show_scale_markers: bool = True
+        #: Keep each axis's numbers on screen when looking straight down,
+        #: pinned to the window's edge once the axis line itself is off it.
+        #: For the 2D data viewers (#1203); the main viewport leaves it off.
+        self.edge_rulers: bool = False
         self.show_edges: bool = False
 
         #: The X-ray flashlight. `torch_centre` is in DEVICE pixels with a
@@ -2708,6 +2712,19 @@ class SceneRenderer:
                     result.append((world, _fmt_tick(pos, spacing), ai))
         return result
 
+    def _edge_ruler_rect(self):
+        """The window's (min, max) corners on the z=0 plane, or None unless
+        the camera looks straight down at it."""
+        fwd = self.camera.target - self.camera.eye_position()
+        if abs(float(fwd[2])) < 0.99 * float(np.linalg.norm(fwd)):
+            return None
+        w, h = self._viewport
+        corners = []
+        for px, py in ((0, h), (w, 0)):
+            o, d = self.camera_ray(px, py, w, h)
+            corners.append(o[:2] - d[:2] * (float(o[2]) / float(d[2])))
+        return np.minimum(*corners), np.maximum(*corners)
+
     def _get_label_texture(self, text: str, font_px: int) -> tuple[mgl.Texture, int, int]:
         """Return (texture, pixel_width, pixel_height) for a tick-label string, cached.
 
@@ -2796,6 +2813,8 @@ class SceneRenderer:
         self._label_prog["mvp"].write(mvp.T.astype(np.float32).tobytes())
         self._label_prog["tex"].value = 0
 
+        edges = self._edge_ruler_rect() if self.edge_rulers else None
+
         for world_pos, text, ai in self._axis_tick_world_points():
             # Perspective makes a world-sized billboard shrink with depth,
             # so each label is measured at its own: an orthographic camera
@@ -2823,6 +2842,15 @@ class SceneRenderer:
             perp_dir = np.zeros(3, dtype=np.float64)
             perp_dir[perp_axis[ai]] = -1.0
             center = world_pos + perp_dir * (half_h + (px * 0.5) * world_per_px)
+            if edges is not None and ai < 2:
+                # An X label moves in Y and a Y label in X, just far enough
+                # to sit wholly inside the window: unmoved while its axis is
+                # in view, on the edge once the axis is not.
+                k = 1 - ai
+                half = (half_h if ai == 0 else half_w) + 0.25 * px * world_per_px
+                lo, hi = edges[0][k] + half, edges[1][k] - half
+                if lo <= hi:
+                    center[k] = min(max(center[k], lo), hi)
 
             tex.use(location=0)
             self._label_prog["center"].write(center.astype(np.float32).tobytes())
