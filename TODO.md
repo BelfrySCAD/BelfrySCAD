@@ -101,15 +101,14 @@ with a warning (RC1 flips silently; BelfrySCAD's docsgen masks the warning,
 since two BOSL2 examples build inside-out solids). Already matched before:
 `color(undef)` leaves child colours alone; MCAD was never bundled.
 
+**Done** in evaluator 1.65.0 (evaluator #401, #344): OBJ import (RC1 #7232) splits
+lines on any whitespace, so a tab-separated file imports; takes negative (relative)
+face indices; warns and skips a face whose index is out of range; and stops on an
+unparsable number with the file and line, as RC1 does. A `v` line's `w` or `r g b`
+tail still imports with the vertex colours dropped.
+
 **Still open:**
 
-- **OBJ import** (RC1 #7232; evaluator #344). Ours (the evaluator's `mesh_import.cpp`
-  `loadObj`) fails three cases, checked 2026-11-24: negative (relative) face
-  indices error (`face index -5 is past its 4 vertices`); an unparsable index
-  stops the render with a bare `stoi: no conversion`; and a tab after `v`/`f`
-  skips the line (`rfind("v ")`), so a tab-separated file imports as nothing,
-  silently. A `v` line with a `w` or `r g b` tail already imports, but the
-  vertex colours are dropped.
 - **`--animate-sharding`** (renamed from `--animate_sharding`): we have
   neither spelling. Only matters for splitting an animation across processes.
 
