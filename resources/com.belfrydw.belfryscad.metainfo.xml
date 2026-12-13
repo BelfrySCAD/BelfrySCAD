@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.109.0" date="2026-12-12">
+      <description>
+        <p>Help ▸ Library Info shows which folders libraries load from and flags a copy hidden by an earlier one; OBJ and 3MF import fixes (evaluator 1.65.0)</p>
+      </description>
+    </release>
     <release version="1.108.0" date="2026-12-11">
       <description>
         <p>Demo scripts can lay images over the window (@super) and set the editor's text size, the viewport's edges and the projection; Find no longer freezes on a regular expression that matches nothing</p>
