@@ -9,8 +9,9 @@ on:
 
 jobs:
   # A release PR changes nothing but BelfrySCAD's own version (see
-  # version_only_change.py, shared with the probe workflows), which no test
-  # can see: skip the platforms, and let the "test" gate pass.
+  # version_only_change.py, shared with the probe workflows), and a docs PR
+  # only Markdown, neither of which any test can see: skip the platforms,
+  # and let the "test" gate pass.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -24,10 +25,17 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        # Markdown is documentation too, except README.md (which
+        # test_export_format_choice checks) and anything under src/, which ships.
         run: |
-          if python3 .github/scripts/version_only_change.py "$(git merge-base "$PR_BASE" "$PR_HEAD")" "$PR_HEAD"; then
+          BASE=$(git merge-base "$PR_BASE" "$PR_HEAD")
+          files=$(git diff --name-only "$BASE" "$PR_HEAD")
+          if python3 .github/scripts/version_only_change.py "$BASE" "$PR_HEAD"; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Only BelfrySCAD's own version changed; the platform tests are skipped."
+          elif [ -n "$files" ] && ! grep -vqE '\.md$' <<< "$files" && ! grep -qE '^(README\.md$|src/)' <<< "$files"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Only documentation changed; the platform tests are skipped."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -76,7 +84,7 @@ jobs:
       - name: Check every platform passed
         run: |
           if [ "${{ needs.changes.outputs.skip }}" = "true" ] && [ "${{ needs.platforms.result }}" = "skipped" ]; then
-            echo "version-only change: nothing to test"
+            echo "version-only or docs-only change: nothing to test"
             exit 0
           fi
           if [ "${{ needs.platforms.result }}" != "success" ]; then

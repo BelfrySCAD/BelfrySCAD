@@ -11,6 +11,9 @@ name: Linux display servers
 # (FreeRDP, PipeWire, FFmpeg, speech synthesis...) through libweston's
 # hard dependencies, and the Azure mirror can take 10-30 minutes to serve
 # them, so the downloaded .debs are cached.
+#
+# Not on the push to main: branch protection makes a PR be up to date before
+# it merges, so that run repeated the PR's on the same tree.
 
 on:
   pull_request:
@@ -22,15 +25,12 @@ on:
       - pyproject.toml
       - uv.lock
       - .github/scripts/version_only_change.py
-  push:
-    branches: [main]
-    paths:
-      - src/belfryscad/window/viewport.py
-      - src/belfryscad/engine/renderer.py
-      - scripts/gl_context_probe.py
-      - .github/workflows/linux-display.yml
-      - pyproject.toml
-      - uv.lock
+  # Weekly on main, because only a run on main saves a cache every PR can
+  # read (a PR's own is visible to that PR alone), and an unused cache is
+  # evicted after 7 days. It also notices a runner image that changes under us.
+  schedule:
+    - cron: "41 6 * * 1"    # Mondays
+  workflow_dispatch:
 
 jobs:
   probe:
@@ -56,11 +56,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           case "$EVENT" in
             pull_request) BASE=$(git merge-base "$PR_BASE" "$PR_HEAD"); HEAD="$PR_HEAD" ;;
-            push)         BASE="$PUSH_BEFORE"; HEAD="$GITHUB_SHA" ;;
+            *)            echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0 ;;   # schedule, dispatch: always run
           esac
           if python3 .github/scripts/version_only_change.py "$BASE" "$HEAD"; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
