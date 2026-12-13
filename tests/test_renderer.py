@@ -904,3 +904,20 @@ def test_side_by_side_rays_go_through_the_panel_under_the_pointer():
             assert miss < 1e-3 * cam.distance, (wall, px, miss)
             eye = np.linalg.inv(view)[:3, 3]           # the ray leaves that panel's eye
             assert np.linalg.norm(np.cross(o - eye, d)) < 1e-3 * cam.distance
+
+
+def test_edge_ruler_rect_is_the_window_on_z0_when_looking_straight_down():
+    """#1203: the 2D viewers pin axis numbers to the window's edge, which
+    needs the window's extent on the z=0 plane -- and only from straight above."""
+    from belfryscad.engine.renderer import SceneRenderer
+    r = SceneRenderer()
+    r.set_viewport(800, 600)
+    cam = r.camera
+    cam.azimuth, cam.elevation, cam.distance = 270.0, 90.0, 100.0
+    cam.target = np.array([40.0, 50.0, 0.0], dtype=np.float32)
+    lo, hi = r._edge_ruler_rect()
+    assert np.allclose((lo + hi) / 2, [40, 50], atol=1e-3)
+    assert lo[0] > 0 and lo[1] > 0, "the origin is off screen in this view"
+    assert (hi - lo)[0] / (hi - lo)[1] == pytest.approx(800 / 600, rel=1e-3)
+    cam.elevation = 35.0
+    assert r._edge_ruler_rect() is None

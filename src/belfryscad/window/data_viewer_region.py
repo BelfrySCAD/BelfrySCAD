@@ -489,6 +489,7 @@ class _RegionViewport(BackgroundImageViewportMixin, Viewport):
 
     def __init__(self, region_value: list, parent=None, editable: bool = False):
         super().__init__(parent, selectable=False, pan_speed=2.0)
+        self._renderer.edge_rulers = True   # #1203
         cam = self._renderer.camera
         cam.fov = 45.0
         cam.azimuth = 270.0
