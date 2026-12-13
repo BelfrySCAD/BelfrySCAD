@@ -16,22 +16,14 @@ name: BOSL2 docs check
 #
 # A release bump touches pyproject.toml and uv.lock too, but only BelfrySCAD's
 # own version, which nothing here depends on -- yet it paid the full run on the
-# release PR and again on main. The first step recognises that case
+# release PR and again on main. It no longer runs on the push to main at all:
+# branch protection makes a PR be up to date before it merges, so main is
+# then exactly the tree the PR run checked. The first step recognises that case
 # (.github/scripts/version_only_change.py, which parses both files so an
 # evaluator bump still runs the whole check) and passes without running it.
 
 on:
   pull_request:
-    paths:
-      - src/belfryscad/docsgen/**
-      - src/belfryscad/libshim.py
-      - src/belfryscad/scad_deps.py
-      - pyproject.toml
-      - uv.lock
-      - .github/workflows/bosl2-docs.yml
-      - .github/scripts/version_only_change.py
-  push:
-    branches: [main]
     paths:
       - src/belfryscad/docsgen/**
       - src/belfryscad/libshim.py
@@ -58,11 +50,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           case "$EVENT" in
             pull_request) BASE=$(git merge-base "$PR_BASE" "$PR_HEAD"); HEAD="$PR_HEAD" ;;
-            push)         BASE="$PUSH_BEFORE"; HEAD="$GITHUB_SHA" ;;
             *)            echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0 ;;   # schedule, dispatch: always run
           esac
           if python3 .github/scripts/version_only_change.py "$BASE" "$HEAD"; then
