@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.111.0" date="2026-12-14">
+      <description>
+        <p>An offset() shape and a boolean's copy of its edge now meet exactly, so STL exports no longer pick up zero-area faces from hairline cracks (evaluator 1.67.0)</p>
+      </description>
+    </release>
     <release version="1.110.0" date="2026-12-13">
       <description>
         <p>2D data viewers keep axis numbers on the window edge when an axis is off screen; export_as() parts with difference() cut faces export as one object (evaluator 1.66.0)</p>
