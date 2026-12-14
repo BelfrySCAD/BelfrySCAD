@@ -70,7 +70,7 @@ jobs:
 
       - name: Install Qt/GL dependencies
         if: steps.gate.outputs.skip != 'true'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libgl1-mesa-dri
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libgl1-mesa-dri
 
       - uses: astral-sh/setup-uv@v7
         if: steps.gate.outputs.skip != 'true'
