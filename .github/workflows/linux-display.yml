@@ -81,7 +81,7 @@ jobs:
           # apt fetches into, and installs from, the cached directory.
           mkdir -p ~/apt-archives/partial
           APT="-o Dir::Cache::archives=$HOME/apt-archives"
-          sudo apt-get update
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update
           sudo apt-get install -y $APT libegl1 libgl1 libopengl0 libgl1-mesa-dri \
             libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 \
