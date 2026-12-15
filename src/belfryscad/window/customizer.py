@@ -45,7 +45,7 @@ from typing import Any, Optional
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame,
+    QAbstractSpinBox, QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStyle, QToolButton, QVBoxLayout, QWidget,
 )
@@ -551,6 +551,7 @@ def _build_constraint(kind: str, **opts) -> str:
 
 class _BoolWidget(QWidget):
     value_changed = Signal(object)
+    beside_name = True
 
     def __init__(self, value: bool, parent=None):
         super().__init__(parent)
@@ -609,7 +610,7 @@ class _SliderWidget(QWidget):
             self._spin.setValue(float(value))
         self._spin.setKeyboardTracking(False)  # one change per committed edit
         self._spin.valueChanged.connect(self._on_spin)
-        lay.addWidget(self._spin)
+        self.side = self._spin   # the pane puts it beside the name, as OpenSCAD does
 
     def _to_tick(self, v) -> int:
         return max(0, min(self._n, round((float(v) - self._min) / self._step)))
@@ -655,6 +656,7 @@ class _SliderWidget(QWidget):
 
 class _NumberWidget(QWidget):
     value_changed = Signal(object)
+    beside_name = True
 
     def __init__(self, value, step: float, parent=None):
         super().__init__(parent)
@@ -703,8 +705,11 @@ class _ComboWidget(QWidget):
                 self._combo.setCurrentIndex(i)
                 break
         self._combo.currentIndexChanged.connect(self._on_changed)
+        # Can shrink below its longest item, so a narrow pane needs no scroll bar.
+        self._combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._combo.setMinimumContentsLength(4)
         lay.addWidget(self._combo)
-        lay.addStretch()
 
     def _on_changed(self, idx: int):
         if idx < 0:
@@ -829,6 +834,7 @@ class _VectorWidget(QWidget):
                 spin.setSingleStep(0.1 if isinstance(v, float) else 1.0)
             spin.setValue(float(v))
             spin.setMaximumWidth(75)
+            spin.setMinimumWidth(40)   # may shrink, or a narrow pane clips the row
             spin.editingFinished.connect(
                 lambda idx=i, s=spin: self._on_elem(idx, s.value())
             )
@@ -961,6 +967,7 @@ class CustomizerPane(QWidget):
         self._sections = QScrollArea()
         self._sections.setWidgetResizable(True)
         self._sections.setFrameShape(QFrame.Shape.NoFrame)
+        self._sections.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._collapsed: set[str] = set()
         self._last_section = 'Parameters'
         outer.addWidget(self._sections)
@@ -1105,6 +1112,14 @@ class CustomizerPane(QWidget):
             else:
                 tabs['Parameters'] = global_params
 
+        # Every number box gets one width, so they line up from section to
+        # section (#1217).
+        ref = QDoubleSpinBox()
+        ref.setRange(-99999.99, 99999.99)
+        ref.setDecimals(2)
+        side_width = ref.sizeHint().width()
+        ref.deleteLater()
+
         page = QWidget()
         column = QVBoxLayout(page)
         column.setContentsMargins(0, 0, 0, 0)
@@ -1117,30 +1132,61 @@ class CustomizerPane(QWidget):
             if len(tabs) > 1:       # one group needs no header
                 column.addWidget(self._section_header(tab_name, container))
                 container.setVisible(tab_name not in self._collapsed)
-            form = QFormLayout(container)
-            form.setContentsMargins(8, 8, 8, 8)
-            form.setSpacing(8)
-            form.setLabelAlignment(
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-            )
-            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-
+            rows = QVBoxLayout(container)
+            rows.setContentsMargins(8, 6, 8, 6)
+            rows.setSpacing(10)
             for p in params:
                 w = self._make_widget(p)
                 if w is None:
                     continue
                 self._widgets.setdefault(p.name, []).append(w)
-                lbl = QLabel(p.description)
-                lbl.setWordWrap(True)
-                lbl.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                lbl.customContextMenuRequested.connect(
-                    lambda pos, lbl=lbl, name=p.name: self._on_param_context_menu(lbl, name, pos)
-                )
-                form.addRow(lbl, w)
+                rows.addWidget(self._param_row(p, w, side_width))
 
             column.addWidget(container)
         column.addStretch(1)
         self._sections.setWidget(page)
+
+    def _param_row(self, p: ParameterDef, w: QWidget, side_width: int) -> QWidget:
+        """One parameter laid out as OpenSCAD lays it out (#1217): its name in
+        bold, its description under it, a number box or checkbox to their
+        right, and a slider, list or text field across the whole row below.
+        One layout per row, not one form per section, so every section lines
+        up the same way."""
+        row = QWidget()
+        grid = QGridLayout(row)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(2)
+        grid.setColumnStretch(0, 1)
+
+        name = QLabel(re.sub(r'_+', ' ', p.name))
+        font = name.font()
+        font.setBold(True)
+        name.setFont(font)
+        name.setWordWrap(True)
+        name.setToolTip(p.name)   # the variable as written, underscores and all
+        labels = [name]
+        grid.addWidget(name, 0, 0)
+        if p.description and p.description != p.name:
+            desc = QLabel(p.description)
+            desc.setWordWrap(True)
+            grid.addWidget(desc, 1, 0)
+            labels.append(desc)
+        for lbl in labels:
+            lbl.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            lbl.customContextMenuRequested.connect(
+                lambda pos, lbl=lbl, n=p.name: self._on_param_context_menu(lbl, n, pos))
+
+        side = w if getattr(w, 'beside_name', False) else getattr(w, 'side', None)
+        if side is not None:
+            for spin in [side, *side.findChildren(QAbstractSpinBox)]:
+                if isinstance(spin, QAbstractSpinBox):
+                    spin.setFixedWidth(side_width)
+            grid.addWidget(side, 0, 1, 2, 1,
+                           Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        if side is not w:
+            grid.addWidget(w, 2, 0, 1, 2)
+        return row
 
     def _section_header(self, name: str, body: QWidget) -> QToolButton:
         """A group's title, which opens and closes it. Which are closed is
@@ -1156,6 +1202,11 @@ class CustomizerPane(QWidget):
         font = btn.font()
         font.setBold(True)
         btn.setFont(font)
+        # The style's own checked look is dark blue behind black text on
+        # Windows; the palette's highlight pair is legible in any theme (#1217).
+        btn.setStyleSheet(
+            "QToolButton { background: palette(highlight);"
+            " color: palette(highlighted-text); border: none; padding: 3px; }")
 
         def toggled(on):
             btn.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)

@@ -49,3 +49,40 @@ def test_groups_are_collapsible_sections():
                    "new_param_group": "Look",
                    "after_rebuild": [["Size", True], ["Look", False], ["Extra", True], ["More", True]],
                    "single_group_headers": 0, "windows_shown": []}, out
+
+
+ROWS_DRIVER = '''
+import json, os, tempfile
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication, QAbstractSpinBox, QLabel
+app = QApplication([])
+from belfryscad.settings import use_scratch_settings
+use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
+from belfryscad.window.customizer import CustomizerPane
+pane = CustomizerPane(); pane.resize(240, 800); pane.show()
+src = ("/* [A] */\\n// Width of the shelf, in millimetres\\nshelf__width = 120; // [10:300]\\n"
+       "/* [B] */\\ncount = 3;\\noffset = [1, 2, 3];\\n")
+pane.set_source(src); app.processEvents()
+page = pane._sections.widget()
+spins = [s for s in page.findChildren(QAbstractSpinBox) if s.isVisible()]
+edges = {(s.mapTo(page, s.rect().topRight()).x(), s.width()) for s in spins[:2]}
+print("RESULT" + json.dumps({
+    "labels": [l.text() for l in page.findChildren(QLabel) if l.isVisible()],
+    "tip": page.findChildren(QLabel)[0].toolTip(),
+    "aligned": len(edges) == 1,
+    "hscroll": pane._sections.horizontalScrollBar().isVisible(),
+    "fits": page.width() <= pane._sections.viewport().width(),
+}), flush=True)
+from belfryscad.main import hard_exit; hard_exit(0)
+'''
+
+
+def test_rows_show_names_and_line_up_across_sections():
+    """#1217: name, then description; number boxes at one width and edge in
+    every section; no horizontal scroll bar in a narrow pane."""
+    r = subprocess.run([sys.executable, "-c", ROWS_DRIVER], capture_output=True, text=True, timeout=120)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, r.stdout + r.stderr
+    out = json.loads(line[6:])
+    assert out == {"labels": ["shelf width", "Width of the shelf, in millimetres", "count", "offset"],
+                   "tip": "shelf__width", "aligned": True, "hscroll": False, "fits": True}, out
