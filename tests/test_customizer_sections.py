@@ -59,13 +59,15 @@ app = QApplication([])
 from belfryscad.settings import use_scratch_settings
 use_scratch_settings(tempfile.mkdtemp(prefix="belfryscad-test-"), seed=False)
 from belfryscad.window.customizer import CustomizerPane
-pane = CustomizerPane(); pane.resize(240, 800); pane.show()
+pane = CustomizerPane(); pane.resize(300, 800); pane.show()   # the issue's pane was ~310
 src = ("/* [A] */\\n// Width of the shelf, in millimetres\\nshelf__width = 120; // [10:300]\\n"
        "/* [B] */\\ncount = 3;\\noffset = [1, 2, 3];\\n")
 pane.set_source(src); app.processEvents()
 page = pane._sections.widget()
 spins = [s for s in page.findChildren(QAbstractSpinBox) if s.isVisible()]
 edges = {(s.mapTo(page, s.rect().topRight()).x(), s.width()) for s in spins[:2]}
+print("WIDTHS", page.width(), page.minimumSizeHint().width(), pane._sections.viewport().width(),
+      [s.width() for s in spins], flush=True)
 print("RESULT" + json.dumps({
     "labels": [l.text() for l in page.findChildren(QLabel) if l.isVisible()],
     "tip": page.findChildren(QLabel)[0].toolTip(),
@@ -85,4 +87,4 @@ def test_rows_show_names_and_line_up_across_sections():
     assert line, r.stdout + r.stderr
     out = json.loads(line[6:])
     assert out == {"labels": ["shelf width", "Width of the shelf, in millimetres", "count", "offset"],
-                   "tip": "shelf__width", "aligned": True, "hscroll": False, "fits": True}, out
+                   "tip": "shelf__width", "aligned": True, "hscroll": False, "fits": True}, (out, r.stdout)
