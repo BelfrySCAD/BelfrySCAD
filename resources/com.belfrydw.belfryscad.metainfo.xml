@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.112.0" date="2026-12-15">
+      <description>
+        <p>The Customizer lays out every parameter as OpenSCAD does: its name above its description, controls lined up across sections, readable section headers, and no sideways scrolling</p>
+      </description>
+    </release>
     <release version="1.111.0" date="2026-12-14">
       <description>
         <p>An offset() shape and a boolean's copy of its edge now meet exactly, so STL exports no longer pick up zero-area faces from hairline cracks (evaluator 1.67.0)</p>
