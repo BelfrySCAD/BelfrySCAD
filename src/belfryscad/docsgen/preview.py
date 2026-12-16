@@ -357,9 +357,12 @@ _TABLE_SEPARATOR = re.compile(r"^[-:| ]*\|[-:| ]*$")
 
 
 def _collapse_spaces_outside_code(line: str) -> str:
-    """Runs of spaces down to one, leaving code spans exactly as they are."""
+    """Runs of spaces down to one, and a no-break space into each empty
+    cell, leaving code spans exactly as they are. Qt's markdown reader
+    merges an empty cell into the one before it (#1220)."""
     return "".join(
-        part if part.startswith("`") else re.sub(r" {2,}", " ", part)
+        part if part.startswith("`")
+        else re.sub(r"\|(?= *\|)", "| \u00a0 ", re.sub(r" {2,}", " ", part))
         for part in re.split(r"(`+[^`]*`+)", line)
     )
 

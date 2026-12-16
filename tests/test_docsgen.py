@@ -815,6 +815,23 @@ def test_table_spaces_collapse_but_code_spans_and_prose_do_not():
     assert out[8] == "| x | y z |"
 
 
+def test_empty_table_cells_stay_separate_cells():
+    """#1220: Qt's markdown reader merges an empty cell into the one before
+    it, so BOSL2's bottlecaps tables lost their columns in the Docs pane."""
+    from PySide6.QtGui import QTextDocument
+    from belfryscad.docsgen.preview import markdown_for_qt
+
+    md = ("Type | Aliases | Suffix | OD\n---- | ------- | ------ | --\n"
+          "`\"gp132-450\"` |  |   | 131.267\n| x | `a||b` | |\n")
+    doc = QTextDocument()
+    doc.setMarkdown(markdown_for_qt(md))
+    table = doc.rootFrame().childFrames()[0]
+    spans = {table.cellAt(r, c).columnSpan()
+             for r in range(table.rows()) for c in range(table.columns())}
+    assert (table.rows(), table.columns(), spans) == (3, 4, {1})
+    assert "`a||b`" in markdown_for_qt(md), "a code span is left alone"
+
+
 def test_a_pipe_in_prose_is_not_mistaken_for_a_table():
     from belfryscad.docsgen.preview import collapse_table_spaces
 
