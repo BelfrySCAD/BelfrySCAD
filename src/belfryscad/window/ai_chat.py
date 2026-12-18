@@ -172,27 +172,41 @@ class _AIWorker(QObject):
 
             self._messages.append(ChatMessage(
                 role="assistant", text=assistant_text, tool_calls=pending))
-            for call in pending:
-                if self._cancel.is_set():
-                    return
-                self.tool_started.emit(call.name)
-                result = run_tool(self._ctx, call.name, call.arguments)
-                if isinstance(result, ToolImage):
-                    # Neither protocol accepts an image *inside* a tool
-                    # result, so acknowledge the call as text and deliver
-                    # the picture as the following user message.
-                    self._messages.append(ChatMessage(
-                        role="tool", text=f"{result.caption} (image attached below)",
-                        tool_call_id=call.id, tool_name=call.name))
-                    self._messages.append(ChatMessage(
-                        role="user", text="",
-                        images=[(result.data_b64, result.mime)]))
-                else:
-                    self._messages.append(ChatMessage(
-                        role="tool", text=result,
-                        tool_call_id=call.id, tool_name=call.name))
+            self._messages.extend(self._run_tool_calls(pending))
+            if self._cancel.is_set():
+                return
         self.errored.emit(
             f"Stopped after {_MAX_TOOL_ROUNDS} tool rounds without finishing.")
+
+    def _run_tool_calls(self, calls: list[ToolCall]) -> list[ChatMessage]:
+        """Run one round's tool calls; the messages answering them, in order.
+
+        Images are not sent inside a tool result (OpenAI's protocol has no
+        way to), so an image tool is acknowledged as text and its picture
+        follows as a user message -- after *every* result of the round.
+        Both protocols want the results right after the assistant turn that
+        asked for them: a picture between two results breaks that (#1225).
+        Stops early when canceled; the caller checks and drops the round.
+        """
+        results: list[ChatMessage] = []
+        pictures: list[ChatMessage] = []
+        for call in calls:
+            if self._cancel.is_set():
+                break
+            self.tool_started.emit(call.name)
+            result = run_tool(self._ctx, call.name, call.arguments)
+            if isinstance(result, ToolImage):
+                results.append(ChatMessage(
+                    role="tool", text=f"{result.caption} (image attached below)",
+                    tool_call_id=call.id, tool_name=call.name))
+                pictures.append(ChatMessage(
+                    role="user", text="",
+                    images=[(result.data_b64, result.mime)]))
+            else:
+                results.append(ChatMessage(
+                    role="tool", text=result,
+                    tool_call_id=call.id, tool_name=call.name))
+        return results + pictures
 
     def _run_cli_turn(self):
         """The claude-CLI transport runs its own tool loop (against our MCP
