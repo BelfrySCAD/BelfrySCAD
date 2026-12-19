@@ -187,3 +187,49 @@ class TestTransportResolution:
         monkeypatch.setattr(ai_chat, "find_claude_cli", lambda: None)
         monkeypatch.setattr(ai_chat, "get_api_key", lambda p: "sk-stored")
         assert ai_chat.resolve_anthropic_transport() == ("http", "sk-stored")
+
+
+class TestCopilotProcess:
+    """The Copilot bridge against a real child process (#1225)."""
+
+    def _session(self, tmp_path, body):
+        import sys
+        from belfryscad.window.ai_copilot_cli import CopilotCliSession
+        fake = tmp_path / "fake_copilot.py"
+        fake.write_text(body)
+        s = CopilotCliSession("System line 1\nline 2", "http://127.0.0.1:9/mcp")
+        cmd = s._command
+        # The real binary's path is replaced; the flags are kept.
+        s._command = lambda att=None: [sys.executable, str(fake)] + cmd(att)[1:]
+        return s
+
+    def test_prompt_goes_in_on_stdin_with_its_newlines(self, tmp_path, monkeypatch):
+        import json
+        monkeypatch.setattr("belfryscad.window.ai_copilot_cli.find_copilot_cli", lambda: "copilot")
+        log = tmp_path / "seen.json"
+        s = self._session(tmp_path, f"""
+import json, sys
+json.dump({{"argv": sys.argv[1:], "stdin": sys.stdin.read()}}, open({str(log)!r}, "w"))
+print(json.dumps({{"type": "result", "sessionId": "S1", "exitCode": 0}}))
+""")
+        assert [e.kind for e in s.send_turn("hi\nthere")] == ["done"]
+        seen = json.loads(log.read_text())
+        assert seen["stdin"] == "System line 1\nline 2\n\nhi\nthere"
+        assert "-p" not in seen["argv"] and "--allow-all-tools" in seen["argv"]
+        list(s.send_turn("again"))
+        seen = json.loads(log.read_text())
+        assert seen["stdin"] == "again" and seen["argv"][-2:] == ["--session-id", "S1"]
+
+    def test_stop_button_ends_the_cli_process(self):
+        # The reader only sees the cancel flag between lines, so a CLI that
+        # has gone quiet must be ended for Stop to work at all.
+        import threading
+        from types import SimpleNamespace
+        stopped = []
+        pane = SimpleNamespace(
+            _cancel=threading.Event(), _say=lambda *a, **k: None,
+            _worker=SimpleNamespace(_cli_session=SimpleNamespace(stop=lambda: stopped.append(1))))
+        ai_chat.AIChatPane._cancel_turn(pane)
+        assert pane._cancel.is_set() and stopped == [1]
+        pane._worker = None                 # an HTTP turn, or none at all
+        ai_chat.AIChatPane._cancel_turn(pane)

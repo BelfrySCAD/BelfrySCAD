@@ -42,6 +42,31 @@ _DENIED = ["Write", "Edit", "NotebookEdit", "Bash", "Read", "Glob", "Grep",
 
 CLI_PATH_KEY = "ai/claudeCliPath"
 
+# Started from the GUI, a console program gets a console window of its own
+# on Windows, which flashes up on every turn (#1225).
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """End a CLI and whatever it started, best-effort (never raises).
+
+    An npm-installed CLI on Windows is a .cmd shim: terminate() kills only
+    cmd.exe, and node lives on holding the stdout pipe, so a reader blocked
+    on it never wakes (#1225).
+    """
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=5, creationflags=NO_WINDOW)
+        else:
+            proc.terminate()
+        proc.wait(timeout=5)
+    except Exception:      # noqa: BLE001
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+
 
 def find_claude_cli() -> str | None:
     """The claude CLI, or None.
@@ -98,6 +123,7 @@ class ClaudeCliSession:
         self._proc = subprocess.Popen(
             self._command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, bufsize=1, cwd=self._cwd,
+            creationflags=NO_WINDOW,
         )
 
     def stop(self):
@@ -109,13 +135,9 @@ class ClaudeCliSession:
         try:
             if proc.stdin and not proc.stdin.closed:
                 proc.stdin.close()
-            proc.terminate()
-            proc.wait(timeout=5)
         except Exception:      # noqa: BLE001
-            try:
-                proc.kill()
-            except Exception:  # noqa: BLE001
-                pass
+            pass
+        kill_tree(proc)
 
     def send_turn(self, text: str,
                   cancel: threading.Event | None = None,
