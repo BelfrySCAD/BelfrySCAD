@@ -31,7 +31,10 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ANTHROPIC_VERSION = "2023-06-01"
-MAX_TOKENS = 4096
+# Thinking counts against this too, and current Claude models always think:
+# at 4096 a long answer or a whole-script edit was cut off (#1225). 32K is
+# within every listed model's output limit.
+MAX_TOKENS = 32000
 _TIMEOUT = 120
 
 
@@ -160,6 +163,10 @@ class ChatMessage:
     # hold images in the OpenAI protocol, so a viewport grab is delivered
     # as a follow-up user message instead -- see ai_chat's worker.
     images: list[tuple[str, str]] = field(default_factory=list)
+    # An Anthropic assistant turn's content blocks exactly as received --
+    # thinking blocks and their signatures included, which must go back
+    # unchanged (#1225). Sent in place of text/tool_calls when set.
+    blocks: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -168,6 +175,10 @@ class StreamEvent:
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
     error: str | None = None
+    # On "done": why the model stopped ("max_tokens" when cut off), and the
+    # Anthropic content blocks of the message.
+    stop_reason: str = ""
+    blocks: list[dict] = field(default_factory=list)
 
 
 def _decoded_lines(resp) -> Iterator[str]:
@@ -227,6 +238,7 @@ def _openai_messages(messages: list[ChatMessage]) -> list[dict]:
 
 def _parse_openai_sse_lines(lines: Iterable[str]) -> Iterator[StreamEvent]:
     acc: dict[int, dict] = {}
+    stop = ""
     for line in lines:
         if not line.startswith("data:"):
             continue
@@ -254,12 +266,14 @@ def _parse_openai_sse_lines(lines: Iterable[str]) -> Iterator[StreamEvent]:
                     slot["name"] = fn["name"]
                 if fn.get("arguments"):
                     slot["json_parts"].append(fn["arguments"])
+            if choice.get("finish_reason") == "length":
+                stop = "max_tokens"
             if choice.get("finish_reason") == "tool_calls" and acc:
                 yield StreamEvent(kind="tool_calls", tool_calls=_finish(acc))
                 acc = {}
     if acc:
         yield StreamEvent(kind="tool_calls", tool_calls=_finish(acc))
-    yield StreamEvent(kind="done")
+    yield StreamEvent(kind="done", stop_reason=stop)
 
 
 def _normalize_openai_base(base_url: str) -> str:
@@ -337,6 +351,8 @@ def _anthropic_messages(messages: list[ChatMessage]) -> list[dict]:
                 prev["content"].append(block)
             else:
                 out.append({"role": "user", "content": [block]})
+        elif m.role == "assistant" and m.blocks:
+            out.append({"role": "assistant", "content": m.blocks})
         elif m.role == "assistant" and m.tool_calls:
             blocks = []
             if m.text:
@@ -358,6 +374,10 @@ def _anthropic_messages(messages: list[ChatMessage]) -> list[dict]:
 
 def _parse_anthropic_sse_lines(lines: Iterable[str]) -> Iterator[StreamEvent]:
     acc: dict[int, dict] = {}
+    # Every content block, by index, as it will be sent back: thinking
+    # blocks (and redacted ones) must return complete and unmodified.
+    blocks: dict[int, dict] = {}
+    stop = ""
     for line in lines:
         if not line.startswith("data:"):
             continue
@@ -369,29 +389,46 @@ def _parse_anthropic_sse_lines(lines: Iterable[str]) -> Iterator[StreamEvent]:
         etype = ev.get("type")
         if etype == "content_block_start":
             block = ev.get("content_block") or {}
+            blocks[ev.get("index", 0)] = dict(block)
             if block.get("type") == "tool_use":
                 acc[ev.get("index", 0)] = {"id": block.get("id", ""),
                                            "name": block.get("name", ""),
                                            "json_parts": []}
         elif etype == "content_block_delta":
             delta = ev.get("delta") or {}
+            b = blocks.get(ev.get("index", 0), {})
             if delta.get("type") == "text_delta" and delta.get("text"):
+                b["text"] = b.get("text", "") + delta["text"]
                 yield StreamEvent(kind="text_delta", text=delta["text"])
+            elif delta.get("type") == "thinking_delta":
+                b["thinking"] = b.get("thinking", "") + delta.get("thinking", "")
+            elif delta.get("type") == "signature_delta":
+                b["signature"] = delta.get("signature", "")
             elif delta.get("type") == "input_json_delta":
                 slot = acc.get(ev.get("index", 0))
                 if slot is not None and delta.get("partial_json"):
                     slot["json_parts"].append(delta["partial_json"])
         elif etype == "message_delta":
-            if ((ev.get("delta") or {}).get("stop_reason") == "tool_use") and acc:
-                yield StreamEvent(kind="tool_calls", tool_calls=_finish(acc))
+            stop = (ev.get("delta") or {}).get("stop_reason") or stop
+            if stop == "tool_use" and acc:
+                yield StreamEvent(kind="tool_calls", tool_calls=_inputs(acc, blocks))
                 acc = {}
         elif etype == "error":
             msg = (ev.get("error") or {}).get("message", "unknown error")
             yield StreamEvent(kind="error", error=msg)
             return
     if acc:
-        yield StreamEvent(kind="tool_calls", tool_calls=_finish(acc))
-    yield StreamEvent(kind="done")
+        yield StreamEvent(kind="tool_calls", tool_calls=_inputs(acc, blocks))
+    yield StreamEvent(kind="done", stop_reason=stop,
+                      blocks=[blocks[i] for i in sorted(blocks)])
+
+
+def _inputs(acc: dict, blocks: dict) -> list[ToolCall]:
+    """The finished calls, with each one's parsed input put in its block."""
+    calls = _finish(acc)
+    for i, c in zip(sorted(acc), calls):
+        blocks[i]["input"] = c.arguments
+    return calls
 
 
 def stream_anthropic(base_url: str, api_key: str, model: str,

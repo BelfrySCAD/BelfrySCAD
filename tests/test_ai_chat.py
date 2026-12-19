@@ -121,3 +121,78 @@ class TestToolRound:
         cancel = threading.Event()
         cancel.set()
         assert self._round(monkeypatch, self.CALLS, cancel)[1:] == []
+
+
+class TestTurnHistory:
+    """#1225: what a turn leaves in the conversation. Only its text was kept,
+    so on the next turn the model saw itself saying it read a file it had
+    never asked for, and said so."""
+
+    @staticmethod
+    def _turn(monkeypatch, replies, history, cancel=None, after_tools=None):
+        from belfryscad.window.ai_providers import StreamEvent
+        seen = []
+
+        def fake_stream(_b, _k, _m, msgs, _t, _s, _c):
+            seen.append(list(msgs))
+            text, calls, stop = replies.pop(0)
+            yield StreamEvent(kind="text_delta", text=text)
+            if calls:
+                yield StreamEvent(kind="tool_calls", tool_calls=calls)
+            yield StreamEvent(kind="done", stop_reason=stop)
+
+        def fake_run_tool(_ctx, name, _args):
+            if after_tools:
+                after_tools()
+            if name == "screenshot":
+                return ToolImage(data_b64="QUJD", caption="view")
+            return f"{name} done"
+        monkeypatch.setitem(ai_chat.PROVIDERS, "fake", fake_stream)
+        monkeypatch.setattr(ai_chat, "run_tool", fake_run_tool)
+        worker = _AIWorker("fake", "", "", "m", history, None, cancel or threading.Event())
+        errors = []
+        worker.errored.connect(errors.append)
+        worker._run_loop()
+        return worker, seen, errors
+
+    def test_tool_calls_and_results_are_remembered(self, monkeypatch):
+        calls = [ToolCall("t1", "read", {}), ToolCall("t2", "screenshot", {})]
+        worker, _, _ = self._turn(monkeypatch, [("Reading. ", calls, "tool_use"),
+                                                ("It is a cube.", [], "end_turn")],
+                                  [ChatMessage(role="user", text="What is it?")])
+        assert [(m.role, m.text) for m in worker.history] == [
+            ("user", "What is it?"), ("assistant", "Reading. "),
+            ("tool", "read done"), ("tool", "view (image attached below)"),
+            ("user", ""), ("assistant", "It is a cube.")]
+        assert worker.history[1].tool_calls == calls
+
+    def test_cancel_mid_round_leaves_no_unanswered_call(self, monkeypatch):
+        cancel = threading.Event()
+        calls = [ToolCall("t1", "read", {}), ToolCall("t2", "read", {})]
+        worker, _, _ = self._turn(monkeypatch, [("Reading. ", calls, "tool_use")],
+                                  [ChatMessage(role="user", text="hi")],
+                                  cancel=cancel, after_tools=cancel.set)
+        assert [(m.role, m.text, m.tool_calls) for m in worker.history] == [
+            ("user", "hi", []), ("assistant", "Reading. ", [])]
+
+    def test_cut_off_reply_is_reported_and_its_call_not_run(self, monkeypatch):
+        ran = []
+        worker, _, errors = self._turn(
+            monkeypatch, [("Here is the whole fi", [ToolCall("t1", "read", {})], "max_tokens")],
+            [ChatMessage(role="user", text="hi")], after_tools=lambda: ran.append(1))
+        assert errors == ["The reply was cut off at the length limit."] and ran == []
+        assert worker.history[-1].text == "Here is the whole fi"
+
+    def test_pane_keeps_the_turn_without_its_pictures(self):
+        from types import SimpleNamespace
+        history = [ChatMessage(role="user", text="look", images=[("QUJD", "image/png")]),
+                   ChatMessage(role="assistant", text="", tool_calls=[ToolCall("t", "s", {})]),
+                   ChatMessage(role="tool", text="view (image attached below)", tool_call_id="t"),
+                   ChatMessage(role="user", text="", images=[("QUJD", "image/png")]),
+                   ChatMessage(role="assistant", text="A cube.")]
+        pane = SimpleNamespace(_echo=lambda *a: None, _reply_text="", _messages=[],
+                               _worker=SimpleNamespace(history=history), _thread=None,
+                               _set_streaming=lambda on: None)
+        pane._worker.deleteLater = lambda: None
+        ai_chat.AIChatPane._on_done(pane)
+        assert pane._messages == history[:3] + history[4:]

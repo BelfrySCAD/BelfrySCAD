@@ -525,3 +525,48 @@ class TestModelCapabilities:
     def test_missing_capabilities_key_is_an_empty_set(self, monkeypatch):
         self._fake_tags(monkeypatch, b'{"models":[{"name":"a"}]}')
         assert ai_providers.list_model_capabilities("http://x/v1")["a"] == set()
+
+
+class TestAnthropicTurnRoundTrip:
+    """#1225: an assistant turn goes back exactly as it came, thinking and all,
+    and a reply cut off at max_tokens says so."""
+
+    LINES = [
+        'data: {"type":"content_block_start","index":0,"content_block":'
+        '{"type":"thinking","thinking":"","signature":""}}',
+        'data: {"type":"content_block_delta","index":0,'
+        '"delta":{"type":"thinking_delta","thinking":"Need the file."}}',
+        'data: {"type":"content_block_delta","index":0,'
+        '"delta":{"type":"signature_delta","signature":"SIG"}}',
+        'data: {"type":"content_block_start","index":1,"content_block":'
+        '{"type":"redacted_thinking","data":"OPAQUE"}}',
+        'data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}',
+        'data: {"type":"content_block_delta","index":2,'
+        '"delta":{"type":"text_delta","text":"Reading it."}}',
+        'data: {"type":"content_block_start","index":3,"content_block":'
+        '{"type":"tool_use","id":"toolu_1","name":"read_open_script","input":{}}}',
+        'data: {"type":"content_block_delta","index":3,'
+        '"delta":{"type":"input_json_delta","partial_json":"{\\"id\\": 1}"}}',
+        'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}',
+    ]
+
+    def test_blocks_come_back_unchanged(self):
+        done = _events(_parse_anthropic_sse_lines, self.LINES)[-1]
+        assert done.kind == "done" and done.stop_reason == "tool_use"
+        assert done.blocks == [
+            {"type": "thinking", "thinking": "Need the file.", "signature": "SIG"},
+            {"type": "redacted_thinking", "data": "OPAQUE"},
+            {"type": "text", "text": "Reading it."},
+            {"type": "tool_use", "id": "toolu_1", "name": "read_open_script",
+             "input": {"id": 1}},
+        ]
+        wire = _anthropic_messages([ChatMessage(
+            role="assistant", text="Reading it.", blocks=done.blocks,
+            tool_calls=[ToolCall("toolu_1", "read_open_script", {"id": 1})])])
+        assert wire == [{"role": "assistant", "content": done.blocks}]
+
+    def test_max_tokens_is_reported(self):
+        lines = ['data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}']
+        assert _events(_parse_anthropic_sse_lines, lines)[-1].stop_reason == "max_tokens"
+        lines = ['data: {"choices":[{"delta":{},"finish_reason":"length"}]}', "data: [DONE]"]
+        assert _events(_parse_openai_sse_lines, lines)[-1].stop_reason == "max_tokens"
