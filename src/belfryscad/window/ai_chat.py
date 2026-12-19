@@ -973,6 +973,12 @@ class AIChatPane(QWidget):
 
     def _cancel_turn(self):
         self._cancel.set()
+        # A CLI transport only sees the flag between lines of output, so one
+        # that has gone quiet never would: end its process, which wakes the
+        # reader. The next turn starts a new one (#1225).
+        session = getattr(self._worker, "_cli_session", None)
+        if session is not None:
+            session.stop()
         self._say("(canceled)")
 
     def cancel_turn(self):

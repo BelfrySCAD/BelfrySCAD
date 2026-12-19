@@ -4,7 +4,7 @@ Same idea as ai_cli.py's Claude bridge -- the CLI carries its own GitHub
 credentials, so this needs no API key -- but the process model differs.
 
 `claude -p` is a coprocess: one long-lived process fed a message per turn
-over stdin, holding the conversation itself. `copilot -p` exits when the
+over stdin, holding the conversation itself. `copilot` exits when the
 turn completes, so this runs one process per turn and carries the
 conversation forward with --session-id. The id comes from the CLI's own
 `result` event on the first turn; passing our own up front would work too,
@@ -26,6 +26,7 @@ import subprocess
 import threading
 from typing import Iterator
 
+from belfryscad.window.ai_cli import NO_WINDOW, kill_tree
 from belfryscad.window.ai_providers import StreamEvent
 from belfryscad.window.ai_tools import TOOLS
 
@@ -47,7 +48,7 @@ def _is_github_copilot(path: str) -> bool:
     """
     try:
         out = subprocess.run([path, "--version"], capture_output=True, text=True,
-                             timeout=10).stdout
+                             timeout=10, creationflags=NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
         return False
     return "github copilot" in out.lower()
@@ -88,15 +89,22 @@ class CopilotCliSession:
         self._session_id: str | None = None
         self._proc: subprocess.Popen | None = None
 
-    def _command(self, text: str, attachments: "list[str] | None" = None) -> list[str]:
+    def _prompt(self, text: str) -> str:
+        return text if self._session_id else f"{self._system_prompt}\n\n{text}"
+
+    def _command(self, attachments: "list[str] | None" = None) -> list[str]:
         # Inline JSON, not a file: --additional-mcp-config augments
         # ~/.copilot/mcp-config.json for this session only, so the user's own
         # MCP setup is neither read into ours nor written over.
         mcp_cfg = json.dumps(
             {"mcpServers": {"belfryscad": {"type": "http", "url": self._mcp_url}}})
         cmd = [
+            # No -p: the prompt goes in on stdin, which the CLI reads when it
+            # has none. As an argument it went through cmd.exe on Windows (npm
+            # installs a .cmd shim), which ends the command line at the first
+            # newline -- dropping every flag below with the rest of the
+            # prompt, so the CLI ran unrestricted, in plain text (#1225).
             find_copilot_cli() or "copilot",
-            "-p", f"{self._system_prompt}\n\n{text}" if not self._session_id else text,
             "--output-format", "json",
             "--additional-mcp-config", mcp_cfg,
             "--available-tools", *_TOOL_NAMES,
@@ -117,18 +125,8 @@ class CopilotCliSession:
 
     def stop(self):
         proc, self._proc = self._proc, None
-        if proc is None:
-            return
-        # Best-effort, same as the Claude side: this runs on shutdown and on
-        # cancel, where a half-dead process must not raise into the caller.
-        try:
-            proc.terminate()
-            proc.wait(timeout=5)
-        except Exception:      # noqa: BLE001
-            try:
-                proc.kill()
-            except Exception:  # noqa: BLE001
-                pass
+        if proc is not None:
+            kill_tree(proc)
 
     def send_turn(self, text: str,
                   cancel: threading.Event | None = None,
@@ -137,10 +135,15 @@ class CopilotCliSession:
         tmp = self._write_attachments(images or [])
         try:
             self._proc = subprocess.Popen(
-                self._command(text, tmp), stdin=subprocess.DEVNULL,
+                self._command(tmp), stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, bufsize=1, cwd=self._cwd,
+                text=True, encoding="utf-8", bufsize=1, cwd=self._cwd,
+                creationflags=NO_WINDOW,
             )
+            # Fed from a thread: a prompt larger than the pipe buffer would
+            # otherwise block here while the CLI blocks writing stdout.
+            threading.Thread(target=_feed, args=(self._proc.stdin, self._prompt(text)),
+                             daemon=True).start()
         except OSError as e:
             yield StreamEvent(kind="error", error=f"copilot CLI failed to start: {e}")
             return
@@ -223,6 +226,14 @@ class CopilotCliSession:
                                   error=f"copilot CLI exited with status {code}")
             else:
                 yield StreamEvent(kind="done")
+
+
+def _feed(pipe, text: str) -> None:
+    try:
+        pipe.write(text)
+        pipe.close()
+    except OSError:
+        pass      # the CLI died first; the reader reports it
 
 
 def _short_tool_name(name: str) -> str:
