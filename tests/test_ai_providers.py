@@ -51,6 +51,26 @@ class TestOpenAIParser:
         assert calls == [ToolCall(id="call_abc", name="read_open_script",
                                    arguments={"id": 12})]
 
+    def test_gemini_thought_signature_goes_back_with_its_call(self):
+        # #1230: Gemini 3+ rejects the next request unless each call's
+        # extra_content comes back unchanged; only the first parallel call
+        # carries one.
+        lines = [
+            'data: {"choices":[{"delta":{"tool_calls":['
+            '{"index":0,"id":"a","type":"function","function":{"name":"x","arguments":"{}"},'
+            '"extra_content":{"google":{"thought_signature":"sig=="}}},'
+            '{"index":1,"id":"b","type":"function","function":{"name":"y","arguments":"{}"}}'
+            ']}}]}',
+            'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+        ]
+        calls = next(e.tool_calls for e in _events(_parse_openai_sse_lines, lines)
+                     if e.kind == "tool_calls")
+        wire = _openai_messages([ChatMessage(role="assistant", tool_calls=calls)])[0]
+        assert wire["tool_calls"][0]["extra_content"] == {
+            "google": {"thought_signature": "sig=="}}
+        assert "extra_content" not in wire["tool_calls"][1]
+        assert wire["tool_calls"][0]["function"]["name"] == "x"
+
     def test_two_parallel_tool_calls_kept_separate_by_index(self):
         lines = [
             'data: {"choices":[{"delta":{"tool_calls":['

@@ -143,6 +143,10 @@ class ToolCall:
     id: str
     name: str
     arguments: dict
+    # Provider fields riding on an OpenAI-format tool call that must go back
+    # unchanged with it -- Gemini 3+'s extra_content.google.thought_signature,
+    # without which the next request is a 400 (#1230).
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -183,7 +187,8 @@ def _finish(acc: dict) -> list[ToolCall]:
             args = json.loads(raw) if raw else {}
         except json.JSONDecodeError:
             args = {}
-        calls.append(ToolCall(id=slot["id"], name=slot["name"], arguments=args))
+        calls.append(ToolCall(id=slot["id"], name=slot["name"], arguments=args,
+                              extra=slot.get("extra", {})))
     return calls
 
 
@@ -202,7 +207,7 @@ def _openai_messages(messages: list[ChatMessage]) -> list[dict]:
                 "role": "assistant",
                 "content": m.text or None,
                 "tool_calls": [
-                    {"id": c.id, "type": "function",
+                    {**c.extra, "id": c.id, "type": "function",
                      "function": {"name": c.name,
                                   "arguments": json.dumps(c.arguments)}}
                     for c in m.tool_calls
@@ -238,7 +243,10 @@ def _parse_openai_sse_lines(lines: Iterable[str]) -> Iterator[StreamEvent]:
                 yield StreamEvent(kind="text_delta", text=delta["content"])
             for tc in delta.get("tool_calls") or []:
                 slot = acc.setdefault(tc.get("index", 0),
-                                      {"id": "", "name": "", "json_parts": []})
+                                      {"id": "", "name": "", "json_parts": [],
+                                       "extra": {}})
+                slot["extra"].update({k: v for k, v in tc.items()
+                                      if k not in ("index", "id", "type", "function")})
                 if tc.get("id"):
                     slot["id"] = tc["id"]
                 fn = tc.get("function") or {}
