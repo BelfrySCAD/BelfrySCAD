@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from belfryscad.window.ai_providers import (
-    PRESETS, PROVIDERS, ChatMessage, ToolCall, base_url_key, model_key,
+    PRESETS, PROVIDERS, ChatMessage, StreamEvent, ToolCall, base_url_key, model_key,
     preset_for,
 )
 from belfryscad.window.ai_cli import ClaudeCliSession, find_claude_cli
@@ -133,6 +133,10 @@ class _AIWorker(QObject):
         # Only the CLI transports need these separately; the HTTP path reads
         # them off the ChatMessage it was handed.
         self._images = list(images or [])
+        # What the conversation should remember of this turn, kept at points
+        # where it is whole: tool calls with all their results, and the reply
+        # (#1225). None for the CLI transports, which keep their own.
+        self.history: list[ChatMessage] | None = None
 
     @Slot()
     def run(self):
@@ -148,33 +152,51 @@ class _AIWorker(QObject):
             self._run_cli_turn()
             return
         stream = PROVIDERS[self._provider]
+        self.history = list(self._messages)
         for _round in range(_MAX_TOOL_ROUNDS):
-            if self._cancel.is_set():
-                return
             assistant_text = ""
-            pending: list[ToolCall] = []
-            self.thinking.emit()
-            for ev in stream(self._base_url, self._api_key, self._model,
-                             self._messages, TOOLS, SYSTEM_PROMPT, self._cancel):
+            try:
                 if self._cancel.is_set():
                     return
-                if ev.kind == "text_delta":
-                    assistant_text += ev.text
-                    self.text_delta.emit(ev.text)
-                elif ev.kind == "tool_calls":
-                    pending.extend(ev.tool_calls)
-                elif ev.kind == "error":
-                    self.errored.emit(ev.error or "unknown error")
+                pending: list[ToolCall] = []
+                end = StreamEvent(kind="done")
+                self.thinking.emit()
+                for ev in stream(self._base_url, self._api_key, self._model,
+                                 self._messages, TOOLS, SYSTEM_PROMPT, self._cancel):
+                    if self._cancel.is_set():
+                        return
+                    if ev.kind == "text_delta":
+                        assistant_text += ev.text
+                        self.text_delta.emit(ev.text)
+                    elif ev.kind == "tool_calls":
+                        pending.extend(ev.tool_calls)
+                    elif ev.kind == "done":
+                        end = ev
+                    elif ev.kind == "error":
+                        self.errored.emit(ev.error or "unknown error")
+                        return
+
+                if end.stop_reason == "max_tokens":
+                    # A tool call cut off here has broken arguments: not run.
+                    self.errored.emit("The reply was cut off at the length limit.")
+                    return
+                reply = ChatMessage(role="assistant", text=assistant_text,
+                                    tool_calls=pending, blocks=end.blocks)
+                if not pending:
+                    self.history.append(reply)
+                    assistant_text = ""
                     return
 
-            if not pending:
-                return
-
-            self._messages.append(ChatMessage(
-                role="assistant", text=assistant_text, tool_calls=pending))
-            self._messages.extend(self._run_tool_calls(pending))
-            if self._cancel.is_set():
-                return
+                self._messages.append(reply)
+                self._messages.extend(self._run_tool_calls(pending))
+                if self._cancel.is_set():
+                    return
+                self.history = list(self._messages)
+                assistant_text = ""
+            finally:
+                # A round that did not finish leaves only its words behind.
+                if assistant_text:
+                    self.history.append(ChatMessage(role="assistant", text=assistant_text))
         self.errored.emit(
             f"Stopped after {_MAX_TOOL_ROUNDS} tool rounds without finishing.")
 
@@ -1210,9 +1232,17 @@ class AIChatPane(QWidget):
 
     def _on_done(self):
         self._echo("assistant", self._reply_text)
-        if self._reply_text:
+        history = getattr(self._worker, "history", None)
+        if history is not None:
+            # Tool calls and results stay, or the model sees itself saying it
+            # read a file it never read (#1225). Past turns' pictures go:
+            # resent every turn, they would cost far more than they tell.
+            self._messages[:] = [m for m in history
+                                 if not (m.role == "user" and m.images and not m.text)]
+        elif self._reply_text:
             self._messages.append(
                 ChatMessage(role="assistant", text=self._reply_text))
+        if self._reply_text:
             # Promote the streamed plain text to a real entry, then rebuild
             # so it finally renders as Markdown.
             text, self._reply_text = self._reply_text, ""
