@@ -31,6 +31,7 @@ from belfryscad.window.ai_providers import (
     preset_for,
 )
 from belfryscad.window.ai_cli import CLI_PATH_KEY
+from belfryscad.window import ai_external
 from belfryscad.window.ai_setup import (SETUP_STEPS, WIKI_URL, claude_route, friendly_error,
                                         list_anthropic_models, check_connection)
 from belfryscad.window.ai_copilot_cli import (
@@ -639,6 +640,43 @@ class PreferencesDialog(QDialog):
         self._ai_preset.currentIndexChanged.connect(self._on_ai_preset_changed)
         self._load_ai_preset_fields()
 
+        # Other AI apps (#1231): not per service, so below the service's
+        # fields. Off by default -- it opens a localhost port.
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.HLine)
+        ai_form.addRow(sep)
+        self._ext_mcp = QCheckBox("Let other AI apps use BelfrySCAD's tools (MCP)")
+        self._ext_mcp.setChecked(s.value(ai_external.ENABLED_KEY, False, type=bool))
+        self._ext_mcp.toggled.connect(self._save_ext_mcp)
+        ai_form.addRow("Other AI apps:", self._ext_mcp)
+        self._ext_port = QSpinBox()
+        self._ext_port.setRange(1024, 65535)
+        self._ext_port.setValue(s.value(ai_external.PORT_KEY,
+                                        ai_external.DEFAULT_PORT, type=int))
+        self._ext_port.editingFinished.connect(self._save_ext_mcp)
+        ai_form.addRow("Port:", self._ext_port)
+        cmd_row = QHBoxLayout()
+        cmd_row.setSpacing(6)
+        self._ext_cmd = QLineEdit()
+        self._ext_cmd.setReadOnly(True)
+        self._ext_cmd.setMinimumWidth(220)
+        cmd_row.addWidget(self._ext_cmd, 1)
+        copy = QPushButton("Copy")
+        copy.clicked.connect(
+            lambda: QApplication.clipboard().setText(self._ext_cmd.text()))
+        cmd_row.addWidget(copy)
+        ai_form.addRow("Claude Code:", cmd_row)
+        ext_note = QLabel(
+            "Run that command once in a terminal to add BelfrySCAD to Claude "
+            "Code; other MCP clients take the same URL and header. They see "
+            "your open scripts as the chat does, and their edits come to the "
+            "chat pane for review. The command holds a secret token: don't "
+            "share it.")
+        ext_note.setWordWrap(True)
+        ext_note.setEnabled(False)
+        ai_form.addRow("", ext_note)
+        self._show_ext_mcp()
+
         # The per-service instructions run long enough to push the fields
         # past the dialog's bottom edge, so the tab scrolls vertically.
         ai_scroll = QScrollArea()
@@ -794,6 +832,17 @@ class PreferencesDialog(QDialog):
                 self._ai_note.setText("")
         finally:
             self._loading_ai = False
+
+    def _show_ext_mcp(self):
+        on = self._ext_mcp.isChecked()
+        self._ext_port.setEnabled(on)
+        self._ext_cmd.setText(ai_external.claude_command(
+            self._ext_port.value(), ai_external.token()) if on else "")
+
+    def _save_ext_mcp(self, *_):
+        save_preferences({ai_external.PORT_KEY: self._ext_port.value()})
+        self._emit(ai_external.ENABLED_KEY, self._ext_mcp.isChecked())
+        self._show_ext_mcp()
 
     def _on_ai_preset_changed(self):
         self._emit("ai/activeProvider", self._ai_preset.currentData())

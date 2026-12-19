@@ -15,10 +15,12 @@ initialize, notifications/initialized, tools/list, tools/call. It binds to
 """
 from __future__ import annotations
 
+import hmac
 import json
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Callable
 
 from belfryscad.window.ai_tools import TOOLS, AIToolContext, ToolImage, run_tool
 
@@ -38,6 +40,15 @@ class _Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._send({"jsonrpc": "2.0", "id": None,
                         "error": {"code": -32700, "message": "parse error"}})
+            return
+        token = self.server.token
+        if token and not hmac.compare_digest(
+                self.headers.get("Authorization", ""), f"Bearer {token}"):
+            # Any local process -- or a web page, through the browser -- can
+            # reach a localhost port; the token is what says it may call.
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         reply = self.server.dispatch(req)
         if reply is None:
@@ -64,6 +75,9 @@ class McpToolServer(ThreadingHTTPServer):
     even though they now run on an HTTP worker thread."""
 
     daemon_threads = True
+    token = ""
+    _context_factory = None
+    _hidden: frozenset[str] = frozenset()
 
     def handle_error(self, request, client_address):
         """Swallow a client that hung up; report anything else.
@@ -80,9 +94,20 @@ class McpToolServer(ThreadingHTTPServer):
             return
         super().handle_error(request, client_address)
 
-    def __init__(self):
-        super().__init__(("127.0.0.1", 0), _Handler)
+    def __init__(self, port: int = 0, token: str = "",
+                 context_factory: Callable[[], AIToolContext | None] | None = None,
+                 hidden: frozenset[str] = frozenset()):
+        """The pane's CLI bridge uses the defaults: an ephemeral port, no
+        token, and `context` set per turn. The external server (#1231) has a
+        fixed port and a token, builds a fresh context for every call with
+        `context_factory` -- there is no turn to take a snapshot at -- and
+        leaves out the `hidden` tools, which only make sense inside the
+        pane's own conversation."""
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.token = token
         self.context: AIToolContext | None = None
+        self._context_factory = context_factory
+        self._hidden = hidden
         self._thread: threading.Thread | None = None
 
     @property
@@ -118,16 +143,22 @@ class McpToolServer(ThreadingHTTPServer):
             return self._ok(req_id, {"tools": [
                 {"name": t["name"], "description": t["description"],
                  "inputSchema": t["json_schema"]}
-                for t in TOOLS
+                for t in TOOLS if t["name"] not in self._hidden
             ]})
         if method == "tools/call":
             params = req.get("params") or {}
             name = params.get("name", "")
             args = params.get("arguments") or {}
-            if self.context is None:
+            ctx = None
+            if name not in self._hidden:
+                ctx = (self._context_factory() if self._context_factory
+                       else self.context)
+            if name in self._hidden:
+                result = f"Error: unknown tool {name!r}."
+            elif ctx is None:
                 result = "Error: no active BelfrySCAD session."
             else:
-                result = run_tool(self.context, name, args)
+                result = run_tool(ctx, name, args)
             if isinstance(result, ToolImage):
                 # MCP, unlike either chat protocol, does let a tool result
                 # carry an image directly.

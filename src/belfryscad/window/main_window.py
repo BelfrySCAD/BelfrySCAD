@@ -1261,6 +1261,17 @@ class _DetachedTabBar(QWidget):
 # Send to Slicer asks the 3MF questions once per launch (#1142).
 _asked_3mf_this_launch = False
 
+def _external_ai_context():
+    """GUI thread: the context for an external MCP client's call, from the
+    active BelfrySCAD window, or any open one when a dialog or another app
+    has the focus."""
+    from PySide6.QtWidgets import QApplication
+    for w in [QApplication.activeWindow(), *QApplication.topLevelWidgets()]:
+        if isinstance(w, MainWindow) and w.isVisible():
+            return w._external_ai_context()
+    return None
+
+
 class MainWindow(QMainWindow):
     # Increment whenever the dock layout structure changes so stale saved
     # states are discarded rather than applied on top of the new layout.
@@ -5016,27 +5027,43 @@ class MainWindow(QMainWindow):
         per turn precisely so tool handlers never touch a live editor from
         the worker thread -- same reason _RenderWorker gets plain source
         text rather than the widget."""
+        self._ai_chat_pane.start_turn(text, self._ai_context())
+
+    def _ai_context(self):
+        """A fresh AIToolContext for this window, on the GUI thread: for a
+        pane turn, and for each external MCP client call (#1231)."""
         from belfryscad.window.library_manager import _library_dir
-        from belfryscad.window.ai_tools import AIToolContext, TabSnapshot
+        from belfryscad.window.ai_tools import AIToolContext
 
         tabs = self._tab_snapshots()
         png, note = self._capture_viewport_png()
-        ctx = AIToolContext(library_dir=_library_dir(), open_tabs=tabs,
-                            viewport_png=png, viewport_note=note,
-                            geometry_summary=self._geometry_summary(),
-                            console_text=self._console_tail(),
-                            capture_view=self._capture_view_threadsafe,
-                            ask_user=self._ask_user_threadsafe,
-                            live_state=self._live_state_threadsafe,
-                            request_render=self._render_threadsafe,
-                            check_geometry=self._check_geometry_threadsafe,
-                            live_tabs=self._live_tabs_threadsafe,
-                            project_dirs=self._project_dirs_threadsafe,
-                            profile_report=self._profile_report_threadsafe,
-                            debug_control=self._debug_threadsafe,
-                            tests_dir=self._testing_pane.directory,
-                            gui_coverage=lambda: self._coverage)
-        self._ai_chat_pane.start_turn(text, ctx)
+        return AIToolContext(library_dir=_library_dir(), open_tabs=tabs,
+                             viewport_png=png, viewport_note=note,
+                             geometry_summary=self._geometry_summary(),
+                             console_text=self._console_tail(),
+                             capture_view=self._capture_view_threadsafe,
+                             ask_user=self._ask_user_threadsafe,
+                             live_state=self._live_state_threadsafe,
+                             request_render=self._render_threadsafe,
+                             check_geometry=self._check_geometry_threadsafe,
+                             live_tabs=self._live_tabs_threadsafe,
+                             project_dirs=self._project_dirs_threadsafe,
+                             profile_report=self._profile_report_threadsafe,
+                             debug_control=self._debug_threadsafe,
+                             tests_dir=self._testing_pane.directory,
+                             gui_coverage=lambda: self._coverage)
+
+    def _external_ai_context(self):
+        """GUI thread: the context an external MCP client's call runs in.
+        Proposals go to this window's review bar under the pane's mode; the
+        tools that only work inside the pane's conversation are left out."""
+        pane = self._ai_chat_pane
+        ctx = self._ai_context()
+        ctx.on_proposal = pane.external_proposal.emit
+        ctx.mode = pane.mode()
+        ctx.ask_user = None
+        ctx.on_followup = None
+        return ctx
 
     _AI_CONSOLE_LINES = 200
     _AI_CONSOLE_CHARS = 20_000
@@ -6553,6 +6580,10 @@ class MainWindow(QMainWindow):
             vp.update()
         if hasattr(self, "_act_stereo"):
             self._apply_stereo()
+        from belfryscad.window import ai_external
+        err = ai_external.sync(_external_ai_context)
+        if err:
+            self.log(err)
 
     @staticmethod
     def _apply_preferences_to_tab(tab, font: QFont, indent: int, show_guide: bool,

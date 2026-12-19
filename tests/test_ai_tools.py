@@ -451,3 +451,30 @@ class TestViewViewportOptions:
         ctx = self._ctx_cap(tmp_path, calls)
         assert isinstance(view_viewport(ctx, elevation=90), ToolImage)
         assert isinstance(view_viewport(ctx, elevation=-90), ToolImage)
+
+
+def test_tool_calls_run_one_at_a_time(monkeypatch, tmp_path):
+    """#1231: MainWindow answers each kind of GUI request through a single
+    slot, so two tool calls at once -- parallel MCP calls, or the pane and
+    an external client -- must not overlap."""
+    import threading
+    import time
+    from belfryscad.window import ai_tools
+    running, overlap = [0], []
+
+    def slow(ctx):
+        running[0] += 1
+        overlap.append(running[0])
+        time.sleep(0.05)
+        running[0] -= 1
+        return "ok"
+
+    monkeypatch.setitem(ai_tools._HANDLERS, "slow", slow)
+    ctx = ai_tools.AIToolContext(library_dir=tmp_path)
+    threads = [threading.Thread(target=ai_tools.run_tool, args=(ctx, "slow", {}))
+               for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert overlap == [1, 1, 1, 1]
