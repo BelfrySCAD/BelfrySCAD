@@ -181,6 +181,35 @@ class TestWireFormatTranslation:
             ]},
         ]
 
+    def test_anthropic_parallel_tool_results_share_one_user_message(self):
+        # #1225: every result goes in the one message right after the
+        # tool_use turn, with any picture after them, never between.
+        msgs = [
+            ChatMessage(role="assistant", tool_calls=[
+                ToolCall("t1", "a", {}), ToolCall("t2", "b", {}),
+                ToolCall("t3", "c", {})]),
+            ChatMessage(role="tool", text="r1", tool_call_id="t1"),
+            ChatMessage(role="tool", text="r2", tool_call_id="t2"),
+            ChatMessage(role="tool", text="r3", tool_call_id="t3"),
+            ChatMessage(role="user", text="", images=[("QUJD", "image/png")]),
+        ]
+        wire = _anthropic_messages(msgs)
+        assert [m["role"] for m in wire] == ["assistant", "user", "user"]
+        assert [b["tool_use_id"] for b in wire[1]["content"]] == ["t1", "t2", "t3"]
+        assert all(b["type"] == "tool_result" for b in wire[1]["content"])
+        assert wire[2]["content"][0]["type"] == "image"
+
+    def test_anthropic_results_of_separate_rounds_stay_separate(self):
+        msgs = [
+            ChatMessage(role="assistant", tool_calls=[ToolCall("t1", "a", {})]),
+            ChatMessage(role="tool", text="r1", tool_call_id="t1"),
+            ChatMessage(role="assistant", tool_calls=[ToolCall("t2", "a", {})]),
+            ChatMessage(role="tool", text="r2", tool_call_id="t2"),
+        ]
+        wire = _anthropic_messages(msgs)
+        assert [m["role"] for m in wire] == ["assistant", "user", "assistant", "user"]
+        assert [len(m["content"]) for m in wire] == [1, 1, 1, 1]
+
     def test_anthropic_assistant_tool_use_blocks(self):
         msgs = [ChatMessage(role="assistant", text="Looking.",
                             tool_calls=[ToolCall("t1", "list_open_scripts", {})])]

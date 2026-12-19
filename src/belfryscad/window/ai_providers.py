@@ -307,14 +307,28 @@ def stream_openai(base_url: str, api_key: str, model: str,
 
 def _anthropic_messages(messages: list[ChatMessage]) -> list[dict]:
     """Anthropic wants tool results as a user-role content block, and an
-    assistant's tool calls as tool_use blocks alongside any text."""
+    assistant's tool calls as tool_use blocks alongside any text.
+
+    Every result answering one assistant turn belongs in the single user
+    message right after it, so consecutive tool messages -- one per call when
+    the model calls several tools at once -- share one. The API does merge
+    consecutive user messages itself, but only results *before* any other
+    block count: a picture between two results got HTTP 400 ("tool_use ids
+    were found without tool_result blocks immediately after", #1225). The
+    worker keeps pictures after the results; this keeps the wire explicit."""
     out = []
     for m in messages:
         if m.role == "tool":
-            out.append({"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": m.tool_call_id,
-                 "content": m.text},
-            ]})
+            block = {"type": "tool_result", "tool_use_id": m.tool_call_id,
+                     "content": m.text}
+            prev = out[-1] if out else None
+            if (prev is not None and prev["role"] == "user"
+                    and isinstance(prev["content"], list)
+                    and prev["content"]
+                    and all(b.get("type") == "tool_result" for b in prev["content"])):
+                prev["content"].append(block)
+            else:
+                out.append({"role": "user", "content": [block]})
         elif m.role == "assistant" and m.tool_calls:
             blocks = []
             if m.text:
