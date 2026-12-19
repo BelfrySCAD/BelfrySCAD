@@ -529,9 +529,14 @@ class AIChatPane(QWidget):
     # Emitted when the user sends a message; MainWindow answers by building a
     # fresh AIToolContext on the GUI thread and calling start_turn().
     send_requested = Signal(str)
+    # A proposal from an external MCP client (#1231). Emitted on the
+    # server's HTTP thread, so it arrives queued, and is then handled like
+    # one of the pane's own: reviewed, applied or refused by the pane's mode.
+    external_proposal = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.external_proposal.connect(self._on_proposal)
         self._messages: list[ChatMessage] = []
         self._entries: list[tuple[str, str]] = []
         self._pending: list[Proposal] = []

@@ -123,3 +123,56 @@ class TestImageResults:
         r = _call(srv, "tools/call", {"name": "view_viewport", "arguments": {}})
         assert r["result"]["content"][0]["type"] == "text"
         assert r["result"]["isError"] is True
+
+
+class TestExternalServer:
+    """#1231: the same server on a fixed port for other AI apps -- a token
+    on every request, a fresh context per call, and no pane-only tools."""
+
+    @staticmethod
+    def _post(srv, body, token=None):
+        import json
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request(srv.url, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read() or b"null")
+        except urllib.error.HTTPError as e:
+            return e.code, None
+
+    def test_token_required_over_http(self, tmp_path):
+        srv = McpToolServer(token="s3cret", context_factory=lambda: None)
+        srv.start()
+        try:
+            body = {"jsonrpc": "2.0", "id": 1, "method": "initialize"}
+            assert self._post(srv, body)[0] == 401
+            assert self._post(srv, body, token="wrong")[0] == 401
+            status, reply = self._post(srv, body, token="s3cret")
+            assert status == 200 and reply["result"]["protocolVersion"]
+        finally:
+            srv.stop()
+
+    def test_context_built_per_call_and_hidden_tools_gone(self, tmp_path):
+        built = []
+
+        def factory():
+            built.append(1)
+            return AIToolContext(library_dir=tmp_path, open_tabs=[
+                TabSnapshot(1, "a.scad", None, False, "cube(1);")])
+
+        srv = McpToolServer.__new__(McpToolServer)
+        srv._context_factory = factory
+        srv._hidden = frozenset({"ask_user"})
+        names = {t["name"] for t in _call(srv, "tools/list")["result"]["tools"]}
+        assert "ask_user" not in names and "read_open_script" in names
+        r = _call(srv, "tools/call", {"name": "ask_user", "arguments": {}})
+        assert r["result"]["isError"] and built == []
+        for _ in range(2):
+            r = _call(srv, "tools/call",
+                      {"name": "read_open_script", "arguments": {"id": 1}})
+            assert r["result"]["content"][0]["text"] == "cube(1);"
+        assert len(built) == 2

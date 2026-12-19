@@ -19,6 +19,7 @@ import base64
 import difflib
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -1708,6 +1709,7 @@ from belfryscad.window.ai_test_tools import TEST_TOOLS   # noqa: E402 -- needs T
 TOOLS.extend(TEST_TOOLS)
 
 _HANDLERS = {t["name"]: t["handler"] for t in TOOLS}
+_TOOL_LOCK = threading.Lock()
 
 
 def run_tool(ctx: AIToolContext, name: str, arguments: dict) -> "str | ToolImage":
@@ -1717,9 +1719,17 @@ def run_tool(ctx: AIToolContext, name: str, arguments: dict) -> "str | ToolImage
     handler = _HANDLERS.get(name)
     if handler is None:
         return f"Error: unknown tool {name!r}."
-    try:
-        return handler(ctx, **arguments)
-    except TypeError as e:
-        return f"Error: bad arguments for {name}: {e}"
-    except Exception as e:  # noqa: BLE001 -- surfaced to the model, not swallowed
-        return f"Error running {name}: {e}"
+    # One tool at a time, app-wide. MainWindow hands each request to the GUI
+    # thread through a single slot per kind (_ai_state_request,
+    # _ai_view_request, ...), so two concurrent calls -- an MCP client's
+    # parallel calls, or the pane and an external client at once --
+    # overwrote each other's request and one got nothing back after its
+    # timeout. ponytail: a slow call (a debugger step, up to 2 min) holds
+    # the others back; per-request slots if that ever matters.
+    with _TOOL_LOCK:
+        try:
+            return handler(ctx, **arguments)
+        except TypeError as e:
+            return f"Error: bad arguments for {name}: {e}"
+        except Exception as e:  # noqa: BLE001 -- surfaced to the model, not swallowed
+            return f"Error running {name}: {e}"
