@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.117.0" date="2026-12-20">
+      <description>
+        <p>Security fixes from an audit, Copilot in the AI pane works again, and deeply nested or recursive models no longer crash</p>
+      </description>
+    </release>
     <release version="1.116.0" date="2026-12-19">
       <description>
         <p>AI chat can log its traffic to a file for bug reports, keeps long replies from being cut short, and Copilot no longer hangs on Windows; exports keep their colours where parts overlap</p>
