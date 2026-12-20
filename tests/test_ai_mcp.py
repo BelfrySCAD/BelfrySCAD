@@ -156,6 +156,16 @@ class TestExternalServer:
         finally:
             srv.stop()
 
+    def test_the_panes_bridge_has_a_token_by_default(self, tmp_path):
+        srv = McpToolServer()
+        srv.start()
+        try:
+            body = {"jsonrpc": "2.0", "id": 1, "method": "initialize"}
+            assert srv.token and self._post(srv, body)[0] == 401
+            assert self._post(srv, body, token=srv.token)[0] == 200
+        finally:
+            srv.stop()
+
     def test_context_built_per_call_and_hidden_tools_gone(self, tmp_path):
         built = []
 

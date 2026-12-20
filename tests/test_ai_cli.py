@@ -6,6 +6,7 @@ without spawning a real CLI; the live path (real coprocess + MCP tool
 calls + a proposal reaching the review dialog) was verified end-to-end
 during development.
 """
+import json
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -233,3 +234,9 @@ print(json.dumps({{"type": "result", "sessionId": "S1", "exitCode": 0}}))
         assert pane._cancel.is_set() and stopped == [1]
         pane._worker = None                 # an HTTP turn, or none at all
         ai_chat.AIChatPane._cancel_turn(pane)
+
+
+def test_the_bridge_token_goes_in_the_mcp_config():
+    cmd = ClaudeCliSession("s", "http://x/mcp", mcp_token="t0k")._command()
+    cfg = json.loads(cmd[cmd.index("--mcp-config") + 1])
+    assert cfg["mcpServers"]["belfryscad"]["headers"] == {"Authorization": "Bearer t0k"}

@@ -93,16 +93,19 @@ class ClaudeCliSession:
     worker thread drives it, one turn at a time."""
 
     def __init__(self, system_prompt: str, mcp_url: str, model: str = "",
-                 cwd: str | None = None):
+                 cwd: str | None = None, mcp_token: str = ""):
         self._system_prompt = system_prompt
         self._mcp_url = mcp_url
+        self._mcp_token = mcp_token
         self._model = model
         self._cwd = cwd
         self._proc: subprocess.Popen | None = None
 
     def _command(self) -> list[str]:
-        mcp_cfg = json.dumps(
-            {"mcpServers": {"belfryscad": {"type": "http", "url": self._mcp_url}}})
+        server = {"type": "http", "url": self._mcp_url}
+        if self._mcp_token:
+            server["headers"] = {"Authorization": f"Bearer {self._mcp_token}"}
+        mcp_cfg = json.dumps({"mcpServers": {"belfryscad": server}})
         cmd = [
             find_claude_cli() or "claude", "-p",
             "--input-format", "stream-json",
