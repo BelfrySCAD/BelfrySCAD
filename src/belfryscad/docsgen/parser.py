@@ -11,6 +11,7 @@ from .imagemanager import image_manager
 from .blocks import *
 from .logmanager import log_manager
 from .filehashes import FileHashes
+from belfryscad.nofollow import nofollow
 
 
 class OriginInfo:
@@ -788,7 +789,7 @@ class DocsGenParser(object):
                 os.makedirs(outdir, mode=0o744, exist_ok=True)
             out = fblock.get_file_lines(self, target)
             out = target.postprocess(out)
-            with open(outfile,"w") as f:
+            with open(outfile, "w", opener=nofollow) as f:
                 for line in out:
                     f.write(line + "\n")
             if self.opts.gen_imgs:
@@ -858,7 +859,7 @@ class DocsGenParser(object):
         outfile = os.path.join(target.docs_dir, self.TOCFILE)
         if not self.quiet:
             print("Writing {}...".format(outfile))
-        with open(outfile, "w") as f:
+        with open(outfile, "w", opener=nofollow) as f:
             for line in out:
                 f.write(line + "\n")
 
@@ -899,7 +900,7 @@ class DocsGenParser(object):
         outfile = os.path.join(target.docs_dir, self.GLOSSARYFILE)
         if not self.quiet:
             print("Writing {}...".format(outfile))
-        with open(outfile, "w") as f:
+        with open(outfile, "w", opener=nofollow) as f:
             for line in out:
                 f.write(line + "\n")
 
@@ -966,7 +967,7 @@ class DocsGenParser(object):
         outfile = os.path.join(target.docs_dir, self.TOPICFILE)
         if not self.quiet:
             print("Writing {}...".format(outfile))
-        with open(outfile, "w") as f:
+        with open(outfile, "w", opener=nofollow) as f:
             for line in out:
                 f.write(line + "\n")
 
@@ -1017,7 +1018,7 @@ class DocsGenParser(object):
         outfile = os.path.join(target.docs_dir, self.INDEXFILE)
         if not self.quiet:
             print("Writing {}...".format(outfile))
-        with open(outfile, "w") as f:
+        with open(outfile, "w", opener=nofollow) as f:
             for line in out:
                 f.write(line + "\n")
 
@@ -1038,7 +1039,7 @@ class DocsGenParser(object):
         outfile = os.path.join(target.docs_dir, self.CHEATFILE)
         if not self.quiet:
             print("Writing {}...".format(outfile))
-        with open(outfile, "w") as f:
+        with open(outfile, "w", opener=nofollow) as f:
             for line in out:
                 f.write(line + "\n")
 
@@ -1108,7 +1109,7 @@ class DocsGenParser(object):
         outfile = os.path.join(target.docs_dir, self.SIDEBARFILE)
         if not self.quiet:
             print("Writing {}...".format(outfile))
-        with open(outfile, "w") as f:
+        with open(outfile, "w", opener=nofollow) as f:
             for line in out:
                 f.write(line + "\n")
 
