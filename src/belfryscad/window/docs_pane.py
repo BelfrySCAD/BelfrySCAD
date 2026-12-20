@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, Q
                                 QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from belfryscad.window.preferences import load_preference, save_preferences
+from belfryscad.eval_stack import EVAL_STACK_BYTES
 
 _LEVEL_ORDER = {"error": 0, "warning": 1, "notice": 2}
 
@@ -660,6 +661,7 @@ class DocsPane(QWidget):
         layout.addWidget(split, 1)
 
         self._thread = QThread(self)
+        self._thread.setStackSize(EVAL_STACK_BYTES)
         self._worker = _DocsWorker()
         self._worker.moveToThread(self._thread)
         self._worker.ready.connect(self._on_ready)
