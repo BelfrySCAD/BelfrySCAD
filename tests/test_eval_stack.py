@@ -26,3 +26,22 @@ def test_an_eval_thread_survives_a_deep_expression(tmp_path):
     r = subprocess.run([sys.executable, "-c", CHILD, str(tmp_path / "deep.scad")],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and "ok" in r.stdout, r.stderr[-2000:]
+
+
+def test_the_command_line_evaluates_on_a_big_stack_thread():
+    """The CLI's main thread has only what the OS gave it (1 MB on Windows),
+    and a 4,900-deep expression needs 4-8 MB to compile."""
+    import threading
+
+    import pytest
+
+    from belfryscad.eval_stack import on_eval_stack
+    assert on_eval_stack(lambda: threading.current_thread().name) == "eval"
+    with pytest.raises(ValueError):
+        on_eval_stack(int, "x")
+    names = []   # already off the main thread: runs in place
+    t = threading.Thread(target=lambda: names.append(on_eval_stack(lambda: threading.current_thread().name)),
+                         name="other")
+    t.start()
+    t.join()
+    assert names == ["other"]
