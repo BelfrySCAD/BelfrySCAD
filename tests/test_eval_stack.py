@@ -1,4 +1,4 @@
-"""A QThread with EVAL_STACK_BYTES evaluates a 5,000-term sum; on the
+"""A QThread with EVAL_STACK_BYTES evaluates a 4,900-term sum (the parser refuses more than 5,000 levels); on the
 default 512 KB macOS QThread stack, 1,000 terms crashed. In a subprocess,
 since a stack overflow kills the process."""
 import subprocess
@@ -9,7 +9,7 @@ import sys
 from PySide6.QtCore import QCoreApplication, QThread
 from openscad_cpp_evaluator import Evaluator
 from belfryscad.eval_stack import EVAL_STACK_BYTES
-open(sys.argv[1], "w").write("x = " + "+".join(["1"] * 5000) + "; echo(x);")
+open(sys.argv[1], "w").write("x = " + "+".join(["1"] * 4900) + "; echo(x);")
 app = QCoreApplication([])
 class T(QThread):
     def run(self):
