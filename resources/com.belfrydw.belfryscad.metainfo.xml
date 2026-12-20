@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.116.0" date="2026-12-19">
+      <description>
+        <p>AI chat can log its traffic to a file for bug reports, keeps long replies from being cut short, and Copilot no longer hangs on Windows; exports keep their colours where parts overlap</p>
+      </description>
+    </release>
     <release version="1.115.0" date="2026-12-19">
       <description>
         <p>Other AI apps such as Claude Code can now use BelfrySCAD's AI tools, and AI chat works with Gemini 3 and with several tool calls at once</p>
