@@ -26,6 +26,7 @@ import subprocess
 import threading
 from typing import Iterator
 
+from belfryscad.window import ai_log
 from belfryscad.window.ai_cli import NO_WINDOW, kill_tree
 from belfryscad.window.ai_providers import StreamEvent
 from belfryscad.window.ai_tools import TOOLS
@@ -133,16 +134,21 @@ class CopilotCliSession:
                   images: "list[tuple[str, str]] | None" = None) -> Iterator[StreamEvent]:
         """Run one turn and yield events until it ends."""
         tmp = self._write_attachments(images or [])
+        logged = ai_log.enabled()
+        cmd, prompt = self._command(tmp), self._prompt(text)
+        if logged:
+            ai_log.log(">>", "copilot-cli", json.dumps(cmd))
+            ai_log.log(">>", "copilot-cli", prompt)
         try:
             self._proc = subprocess.Popen(
-                self._command(tmp), stdin=subprocess.PIPE,
+                cmd, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, encoding="utf-8", bufsize=1, cwd=self._cwd,
                 creationflags=NO_WINDOW,
             )
             # Fed from a thread: a prompt larger than the pipe buffer would
             # otherwise block here while the CLI blocks writing stdout.
-            threading.Thread(target=_feed, args=(self._proc.stdin, self._prompt(text)),
+            threading.Thread(target=_feed, args=(self._proc.stdin, prompt),
                              daemon=True).start()
         except OSError as e:
             yield StreamEvent(kind="error", error=f"copilot CLI failed to start: {e}")
@@ -151,7 +157,7 @@ class CopilotCliSession:
         proc = self._proc
         assert proc.stdout is not None
         saw_result = False
-        for line in proc.stdout:
+        for line in ai_log.tee("copilot-cli", proc.stdout) if logged else proc.stdout:
             if cancel is not None and cancel.is_set():
                 self.stop()
                 return
@@ -173,6 +179,8 @@ class CopilotCliSession:
         err = ""
         if proc.stderr is not None:
             err = proc.stderr.read()[:500]
+        if logged:
+            ai_log.log("!!", "copilot-cli", f"exited ({proc.poll()}): {err}")
         self.stop()
         yield StreamEvent(kind="error",
                           error=f"copilot CLI exited unexpectedly. {err}".strip())

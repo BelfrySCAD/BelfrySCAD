@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (
     QPushButton, QLineEdit, QListWidget, QListWidgetItem, QColorDialog, QMessageBox,
     QFileDialog, QSplitter, QApplication, QScrollArea, QFrame,
 )
-from PySide6.QtGui import QFont, QFontDatabase, QColor
-from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QFontDatabase, QColor, QDesktopServices
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal, QUrl
 from belfryscad.settings import app_settings
 
 from belfryscad.window.color_themes import (
@@ -31,7 +31,7 @@ from belfryscad.window.ai_providers import (
     preset_for,
 )
 from belfryscad.window.ai_cli import CLI_PATH_KEY
-from belfryscad.window import ai_external
+from belfryscad.window import ai_external, ai_log
 from belfryscad.window.ai_setup import (SETUP_STEPS, WIKI_URL, claude_route, friendly_error,
                                         list_anthropic_models, check_connection)
 from belfryscad.window.ai_copilot_cli import (
@@ -677,6 +677,32 @@ class PreferencesDialog(QDialog):
         ai_form.addRow("", ext_note)
         self._show_ext_mcp()
 
+        # Traffic log (#1225): for bug reports, so a problem report can carry
+        # what was actually sent and received.
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.HLine)
+        ai_form.addRow(sep)
+        log_on = QCheckBox("Log AI traffic to a file (for bug reports)")
+        log_on.setChecked(s.value(ai_log.ENABLED_KEY, False, type=bool))
+        log_on.toggled.connect(lambda on: s.setValue(ai_log.ENABLED_KEY, on))
+        ai_form.addRow("Traffic log:", log_on)
+        log_row = QHBoxLayout()
+        log_row.setSpacing(6)
+        log_path = QLineEdit(ai_log.path())
+        log_path.setReadOnly(True)
+        log_row.addWidget(log_path, 1)
+        show = QPushButton("Show File")
+        show.clicked.connect(self._show_ai_log)
+        log_row.addWidget(show)
+        ai_form.addRow("File:", log_row)
+        log_note = QLabel(
+            "Turn this on, repeat what went wrong, then attach the file to "
+            "your bug report. It holds your messages and the scripts the AI "
+            "read, but never API keys. Turn it off when you are done.")
+        log_note.setWordWrap(True)
+        log_note.setEnabled(False)
+        ai_form.addRow("", log_note)
+
         # The per-service instructions run long enough to push the fields
         # past the dialog's bottom edge, so the tab scrolls vertically.
         ai_scroll = QScrollArea()
@@ -832,6 +858,14 @@ class PreferencesDialog(QDialog):
                 self._ai_note.setText("")
         finally:
             self._loading_ai = False
+
+    def _show_ai_log(self):
+        """Open the log's folder in Finder/Explorer (made first, so there is
+        always somewhere to open)."""
+        import os
+        folder = os.path.dirname(ai_log.path())
+        os.makedirs(folder, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     def _show_ext_mcp(self):
         on = self._ext_mcp.isChecked()

@@ -30,6 +30,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from belfryscad.window import ai_log
+
 ANTHROPIC_VERSION = "2023-06-01"
 # Thinking counts against this too, and current Claude models always think:
 # at 4096 a long answer or a whole-script edit was cut off (#1225). 32K is
@@ -486,17 +488,34 @@ def _http_error_message(e, req, detail: str) -> str:
 def _stream_request(req, parser, cancel: threading.Event | None) -> Iterator[StreamEvent]:
     """Shared transport: run `req`, feed its decoded lines through `parser`,
     and turn network/HTTP failures into an error StreamEvent rather than an
-    exception (the worker thread has nowhere useful to raise to)."""
+    exception (the worker thread has nowhere useful to raise to).
+
+    Also where HTTP traffic is logged, when the user has asked (ai_log) --
+    the body and every line, never the headers, which hold the key."""
+    logged = ai_log.enabled()
+    if logged:
+        ai_log.log(">>", "http", f"{req.get_method()} {req.full_url}")
+        ai_log.log(">>", "http", (req.data or b"").decode("utf-8", errors="replace"),
+                   indent=True)
     try:
         with urlopen(req, timeout=_TIMEOUT) as resp:
-            for event in parser(_cancellable(_decoded_lines(resp), cancel)):
+            lines = _decoded_lines(resp)
+            if logged:
+                lines = ai_log.tee("http", lines)
+            for event in parser(_cancellable(lines, cancel)):
                 yield event
     except HTTPError as e:
         detail = e.read().decode("utf-8", errors="replace")
+        if logged:
+            ai_log.log("!!", "http", f"HTTP {e.code} {e.reason}: {detail}")
         yield StreamEvent(kind="error", error=_http_error_message(e, req, detail))
     except URLError as e:
+        if logged:
+            ai_log.log("!!", "http", f"Connection failed: {e.reason}")
         yield StreamEvent(kind="error", error=f"Connection failed: {e.reason}")
     except Exception as e:  # noqa: BLE001 -- surfaced in the chat pane
+        if logged:
+            ai_log.log("!!", "http", repr(e))
         yield StreamEvent(kind="error", error=str(e))
 
 
