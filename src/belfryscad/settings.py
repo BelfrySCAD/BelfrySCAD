@@ -83,3 +83,9 @@ def backups_dir() -> str:
     from PySide6.QtCore import QStandardPaths
     base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)
     return os.path.join(base, APP, "backups")
+
+
+def logs_dir() -> str:
+    """Where the AI traffic log goes: beside backups_dir(), for the same reasons."""
+    import os
+    return os.path.join(os.path.dirname(backups_dir()), "logs")
