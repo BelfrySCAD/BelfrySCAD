@@ -322,8 +322,7 @@ def _rot(src, amounts, pivot, child="cube("):
 
 def test_a_rotate_away_from_the_origin_pivots_about_the_centre():
     assert _rot("translate([20,0,0]) cube(10, center=true);", (0, 0, 90), (20, 0, 0)) == \
-        "translate([20, 0, 0]) rotate([0, 0, 90]) translate([-20, 0, 0]) " \
-        "translate([20,0,0]) cube(10, center=true);"
+        "translate([20, 0, 0]) rotate([0, 0, 90]) cube(10, center=true);"
 
 
 def test_a_second_turn_about_the_same_centre_updates_the_first():
@@ -335,7 +334,7 @@ def test_a_second_turn_about_the_same_centre_updates_the_first():
 def test_a_turn_about_a_different_centre_wraps_again():
     once = _rot("cube(10);", (0, 0, 30), (5, 5, 5))
     assert _rot(once, (0, 0, 30), (6, 5, 5)).startswith(
-        "translate([6, 5, 5]) rotate([0, 0, 30]) translate([-6, -5, -5]) translate([5, 5, 5])")
+        "translate([6, 5, 5]) rotate([0, 0, 30]) translate([-1, 0, 0]) rotate([0, 0, 30])")
 
 
 def test_at_the_origin_a_plain_rotate_is_still_updated():
@@ -388,7 +387,29 @@ def test_a_second_drag_before_the_render_finds_the_node(name, amounts, pivot):
                               amounts, "add", pivot)
     assert twice.count("cube(5)") == 2 and twice.startswith("cube(5);\n")
     assert ("translate([30, 7, 0]) cube(5)" in twice if name == "translate"
-            else "rotate([0, 0, 30]) translate([-32.5, -2.5, -2.5]) translate([30, 0, 0])" in twice)
+            else "rotate([0, 0, 30]) translate([-2.5, -2.5, -2.5]) cube(5)" in twice)
+
+
+def test_the_pivot_folds_into_the_parts_own_translate():
+    """#1235: drags left `translate(-c) translate(t)` side by side. The
+    reporter's own sequence -- a turn, then a move -- now reads tidily."""
+    src = "translate([0, 17, -0.2]) scale([0.5,1,1]) cylinder(d=10, h = 3,center = true);"
+    turned = _rot(src, (0, 0, 30), (0, 17, 0), child="cylinder(")
+    moved = transform_edit(turned, turned.index("cylinder("), "translate", "v", "0",
+                           (-40, 1, 0), "add")[0]
+    assert moved == "translate([-40, 18, 0]) rotate([0, 0, 30]) translate([0, 0, -0.2]) " \
+        "scale([0.5,1,1]) cylinder(d=10, h = 3,center = true);"
+
+
+def test_a_second_turn_after_the_fold_still_updates_the_first():
+    once = _rot("translate([20,0,0]) cube(10, center=true);", (0, 0, 90), (20, 0, 0))
+    assert _rot(once, (0, 0, 45), (20, 0, 0)) == \
+        "translate([20, 0, 0]) rotate([0, 0, 135]) cube(10, center=true);"
+
+
+def test_an_expression_is_never_folded():
+    assert _rot("translate([x,0,0]) cube(1);", (0, 0, 30), (1, 0, 0)) == \
+        "translate([1, 0, 0]) rotate([0, 0, 30]) translate([-1, 0, 0]) translate([x,0,0]) cube(1);"
 
 
 def test_shifted_offset():

@@ -1003,26 +1003,34 @@ def _next_call(source: str, at: int, name: str):
 
 
 def _pivot_middle(source: str, start: int, chain: list, name: str, pivot):
-    """The `name(...)` in a `translate(c) name(...) translate(-c)` this
-    function wrote earlier around the node, pivoting about the same `c`, or
-    None. Found either as the outermost three wrappers or at the start of
-    the span (see `transform_at`)."""
-    neg = [_pivot_text(-float(p)) for p in pivot]
-    if len(chain) >= 3:
-        (n0, inner), (n1, mid), (n2, outer) = chain[-3:]
-        if (n0, n1, n2) == ("translate", name, "translate") \
-                and vector_texts(outer, "v", 3, "0") == pivot \
-                and vector_texts(inner, "v", 3, "0") == neg:
+    """The `name(...)` in a `translate(c) name(...)` this function wrote
+    earlier around the node, pivoting about the same `c`, or None. Found
+    either as the outermost two wrappers or at the start of the span (see
+    `transform_at`).
+
+    Whatever follows it -- the `translate(-c)` first written, that folded
+    into the part's own translate, or nothing once the fold came to zero
+    (#1235) -- turning again about `c` only changes the middle call:
+    translate(c) R2 translate(-c) translate(c) R1 X = translate(c) R2 R1 X."""
+    if len(chain) >= 2:
+        (n1, mid), (n2, outer) = chain[-2:]
+        if (n1, n2) == (name, "translate") and vector_texts(outer, "v", 3, "0") == pivot:
             return mid
     if chain:
         return None          # wrapped in something else: a new pivot goes outside
     outer = transform_at(source, start, "translate")
     mid = outer and _next_call(source, outer.end, name)
-    inner = mid and _next_call(source, mid.end, "translate")
-    if inner and vector_texts(outer, "v", 3, "0") == pivot \
-            and vector_texts(inner, "v", 3, "0") == neg:
+    if mid and vector_texts(outer, "v", 3, "0") == pivot:
         return mid
     return None
+
+
+def _numbers(texts):
+    """`texts` as floats, or None if any is not a plain number."""
+    try:
+        return [float(t) for t in texts] if texts else None
+    except ValueError:
+        return None
 
 
 def transform_edit(source: str, start: int, name: str, keyword: str, fill: str,
@@ -1068,8 +1076,22 @@ def transform_edit(source: str, start: int, name: str, keyword: str, fill: str,
         # comment between it and the node stays where the user put it.
         return source[:call.start] + text + source[call.end:], call.start
     if pivot is not None:
-        neg = ", ".join(_pivot_text(-float(p)) for p in pivot)
-        text = f"translate([{', '.join(pivot)}]) {text} translate([{neg}])"
+        neg = [-float(p) for p in pivot]
+        text = f"translate([{', '.join(pivot)}]) {text}"
+        # Fold translate(-c) into the translate the part already sits in, so
+        # drags don't leave `translate(-c) translate(t)` side by side (#1235);
+        # usually c is where the part sits and the pair vanishes. Only for a
+        # vector of plain numbers: an expression is the user's own work.
+        own = (outer if chain and chain[-1][0] == "translate"
+               else None if chain else transform_at(source, start, "translate"))
+        t = _numbers(vector_texts(own, "v", 3, "0")) if own is not None else None
+        if t is not None:
+            d = [_pivot_text(a + b) for a, b in zip(t, neg)]
+            if any(x != "0" for x in d):
+                text += f" translate([{', '.join(d)}])"
+            tail = source[own.end:]
+            return source[:own.start] + text + ("" if tail[:1].isspace() else " ") + tail, own.start
+        text += f" translate([{', '.join(_pivot_text(n) for n in neg)}])"
     at = outer.start if outer is not None else start
     return source[:at] + text + " " + source[at:], at
 
