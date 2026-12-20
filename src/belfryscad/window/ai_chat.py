@@ -39,6 +39,7 @@ from belfryscad.window.ai_tools import (
     run_tool,
 )
 from belfryscad.window.console import ConsoleWidget
+from belfryscad.eval_stack import EVAL_STACK_BYTES
 
 
 def escape_md(text: str) -> str:
@@ -933,6 +934,7 @@ class AIChatPane(QWidget):
                            cli_session=cli_session, user_text=user_text,
                            images=images)
         thread = QThread()
+        thread.setStackSize(EVAL_STACK_BYTES)   # its tools render
         worker.moveToThread(thread)
         worker.text_delta.connect(self._on_text_delta, Qt.ConnectionType.QueuedConnection)
         worker.thinking.connect(self._on_thinking, Qt.ConnectionType.QueuedConnection)
