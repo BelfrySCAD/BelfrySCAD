@@ -165,9 +165,10 @@ class ChatMessage:
     # hold images in the OpenAI protocol, so a viewport grab is delivered
     # as a follow-up user message instead -- see ai_chat's worker.
     images: list[tuple[str, str]] = field(default_factory=list)
-    # An Anthropic assistant turn's content blocks exactly as received --
-    # thinking blocks and their signatures included, which must go back
-    # unchanged (#1225). Sent in place of text/tool_calls when set.
+    # An Anthropic assistant turn's content blocks exactly as received.
+    # Thinking signatures must go back unchanged for an immediate tool
+    # round trip; ai_chat drops historical ones if it prunes earlier images.
+    # Sent in place of text/tool_calls when set.
     blocks: list[dict] = field(default_factory=list)
 
 
