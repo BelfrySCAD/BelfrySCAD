@@ -53,6 +53,7 @@ from belfryscad.window.document_manager import get_document_manager
 
 import json
 import re
+from belfryscad.eval_stack import EVAL_STACK_BYTES
 from pathlib import Path
 from typing import Optional
 
@@ -4108,6 +4109,7 @@ class MainWindow(QMainWindow):
                                appended=overrides.assignments(tab.customizer_overrides))
         callback = _RenderCallback(self, tab, render_id, parent=self)
         thread = QThread(self)
+        thread.setStackSize(EVAL_STACK_BYTES)
         worker.moveToThread(thread)
 
         # Animation playback can start a new render before the previous one's
@@ -4573,6 +4575,7 @@ class MainWindow(QMainWindow):
                  + (" with coverage…" if coverage else "…"))
         worker = TestRunWorker(files, coverage=coverage)
         thread = QThread(self)
+        thread.setStackSize(EVAL_STACK_BYTES)
         worker.moveToThread(thread)
         worker.logged.connect(self.log)
         # A bound method, NOT a lambda: a plain Python callable has no thread

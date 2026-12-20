@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import secrets
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,7 +43,7 @@ class _Handler(BaseHTTPRequestHandler):
                         "error": {"code": -32700, "message": "parse error"}})
             return
         token = self.server.token
-        if token and not hmac.compare_digest(
+        if not hmac.compare_digest(
                 self.headers.get("Authorization", ""), f"Bearer {token}"):
             # Any local process -- or a web page, through the browser -- can
             # reach a localhost port; the token is what says it may call.
@@ -97,14 +98,18 @@ class McpToolServer(ThreadingHTTPServer):
     def __init__(self, port: int = 0, token: str = "",
                  context_factory: Callable[[], AIToolContext | None] | None = None,
                  hidden: frozenset[str] = frozenset()):
-        """The pane's CLI bridge uses the defaults: an ephemeral port, no
-        token, and `context` set per turn. The external server (#1231) has a
+        """The pane's CLI bridge uses the defaults: an ephemeral port, a
+        random token (passed to the CLI in its MCP config, so another local
+        process or a web page cannot call the tools), and `context` set per
+        turn. The external server (#1231) has a
         fixed port and a token, builds a fresh context for every call with
         `context_factory` -- there is no turn to take a snapshot at -- and
         leaves out the `hidden` tools, which only make sense inside the
         pane's own conversation."""
         super().__init__(("127.0.0.1", port), _Handler)
-        self.token = token
+        # ponytail: the CLI gets the token on its command line, which other
+        # users on a shared machine can read; a 0600 config file if that matters.
+        self.token = token or secrets.token_urlsafe(24)
         self.context: AIToolContext | None = None
         self._context_factory = context_factory
         self._hidden = hidden

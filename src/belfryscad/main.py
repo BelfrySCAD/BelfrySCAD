@@ -1,8 +1,10 @@
 import argparse
 import os
 import sys
+import threading
 import time
 import setproctitle
+from belfryscad.eval_stack import EVAL_STACK_BYTES
 
 
 def _parse_args(argv):
@@ -1006,6 +1008,8 @@ def _proc_name(argv) -> str:
 def main():
     setproctitle.setproctitle(_proc_name(sys.argv[1:]))
     sys.setrecursionlimit(10000)
+    # Python threads too (debugger, scadtest), as QThreads get it in theirs.
+    threading.stack_size(EVAL_STACK_BYTES)
     # Before the crash log, which writes to a stream of its own but whose
     # excepthook chains to the prior one -- and before anything that prints.
     _ensure_streams()

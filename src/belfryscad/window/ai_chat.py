@@ -39,6 +39,7 @@ from belfryscad.window.ai_tools import (
     run_tool,
 )
 from belfryscad.window.console import ConsoleWidget
+from belfryscad.eval_stack import EVAL_STACK_BYTES
 
 
 def escape_md(text: str) -> str:
@@ -869,6 +870,7 @@ class AIChatPane(QWidget):
         base_url = s.value(base_url_key(preset.id), preset.base_url)
         model = s.value(model_key(preset.id), "")
         cli_session = None
+        api_key = ""   # only the HTTP transports use one
         if preset.id == "copilot":
             # CLI-only: Copilot authenticates through the CLI's own GitHub
             # login, so there is no key path to fall back to.
@@ -933,6 +935,7 @@ class AIChatPane(QWidget):
                            cli_session=cli_session, user_text=user_text,
                            images=images)
         thread = QThread()
+        thread.setStackSize(EVAL_STACK_BYTES)   # its tools render
         worker.moveToThread(thread)
         worker.text_delta.connect(self._on_text_delta, Qt.ConnectionType.QueuedConnection)
         worker.thinking.connect(self._on_thinking, Qt.ConnectionType.QueuedConnection)
@@ -960,7 +963,8 @@ class AIChatPane(QWidget):
                 self._mcp_server.start()
             self._mcp_server.context = ctx
             self._cli_session = CopilotCliSession(
-                SYSTEM_PROMPT, self._mcp_server.url, model=model)
+                SYSTEM_PROMPT, self._mcp_server.url, model=model,
+                mcp_token=self._mcp_server.token)
         except OSError as e:
             self._say(f"Could not start the copilot CLI bridge: {e}")
             self._cli_session = None
@@ -980,7 +984,8 @@ class AIChatPane(QWidget):
                 self._mcp_server.start()
             self._mcp_server.context = ctx
             self._cli_session = ClaudeCliSession(
-                SYSTEM_PROMPT, self._mcp_server.url, model=model)
+                SYSTEM_PROMPT, self._mcp_server.url, model=model,
+                mcp_token=self._mcp_server.token)
         except OSError as e:
             self._say(f"Could not start the claude CLI bridge: {e}")
             self._cli_session = None
