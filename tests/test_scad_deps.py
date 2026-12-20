@@ -125,6 +125,15 @@ class TestRunMakeForMissing:
         run_make_for_missing(str(main), self._make_cmd(tmp_path))
         assert part.read_text() == "original\n"
 
+    def test_a_target_starting_with_a_dash_is_not_a_make_option(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "main.scad").write_text('import("-fevil.mk");\n')
+        args = tmp_path / "args.txt"
+        gen = tmp_path / "gen.py"
+        gen.write_text(f"import sys; open({str(args)!r}, 'w').write(sys.argv[1])\n")
+        run_make_for_missing("main.scad", f'"{sys.executable}" "{gen}"')
+        assert args.read_text() == "./-fevil.mk"
+
 
 class TestLibraryPathSearch:
     """Where a use/include is looked for, and in what order.
