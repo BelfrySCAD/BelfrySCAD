@@ -24,6 +24,7 @@ from .errorlog import errorlog, ErrorLog
 from .imagemanager import image_manager
 from .logmanager import log_manager
 from .filehashes import FileHashes
+from belfryscad.nofollow import nofollow
 from . import EXIT_FAILURE
 
 
@@ -157,7 +158,7 @@ class MarkdownImageGen(object):
                         out.append(line)
 
             if not opts.test_only:
-                with open(outfile, "w") as f:
+                with open(outfile, "w", opener=nofollow) as f:
                     for line in out:
                         print(line, file=f)
 

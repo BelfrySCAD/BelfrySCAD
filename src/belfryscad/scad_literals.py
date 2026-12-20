@@ -9,6 +9,8 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
+from belfryscad.nofollow import nofollow
+
 
 def parse_literal(s: str) -> Optional[Any]:
     s = s.strip()
@@ -152,4 +154,5 @@ def save_presets(path: str, presets: dict[str, dict[str, Any]]) -> None:
             for name, params in presets.items()
         },
     }
-    Path(path).write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+    with open(path, 'w', encoding='utf-8', opener=nofollow) as f:
+        f.write(json.dumps(data, indent=2) + '\n')

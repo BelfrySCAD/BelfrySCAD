@@ -434,6 +434,8 @@ class ImageManager:
 
         os.makedirs(os.path.dirname(image_file) or ".", exist_ok=True)
         tmp = image_file + ".tmp"
+        if os.path.lexists(tmp):   # never write through a planted link
+            os.unlink(tmp)
         if len(rgba_frames) > 1:
             write_apng(tmp, rgba_frames, w, h, delay_ms=frame_ms)
         else:
