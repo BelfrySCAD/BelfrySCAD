@@ -961,7 +961,8 @@ class AIChatPane(QWidget):
                 self._mcp_server.start()
             self._mcp_server.context = ctx
             self._cli_session = CopilotCliSession(
-                SYSTEM_PROMPT, self._mcp_server.url, model=model)
+                SYSTEM_PROMPT, self._mcp_server.url, model=model,
+                mcp_token=self._mcp_server.token)
         except OSError as e:
             self._say(f"Could not start the copilot CLI bridge: {e}")
             self._cli_session = None
@@ -981,7 +982,8 @@ class AIChatPane(QWidget):
                 self._mcp_server.start()
             self._mcp_server.context = ctx
             self._cli_session = ClaudeCliSession(
-                SYSTEM_PROMPT, self._mcp_server.url, model=model)
+                SYSTEM_PROMPT, self._mcp_server.url, model=model,
+                mcp_token=self._mcp_server.token)
         except OSError as e:
             self._say(f"Could not start the claude CLI bridge: {e}")
             self._cli_session = None
