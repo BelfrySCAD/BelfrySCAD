@@ -869,6 +869,7 @@ class AIChatPane(QWidget):
         base_url = s.value(base_url_key(preset.id), preset.base_url)
         model = s.value(model_key(preset.id), "")
         cli_session = None
+        api_key = ""   # only the HTTP transports use one
         if preset.id == "copilot":
             # CLI-only: Copilot authenticates through the CLI's own GitHub
             # login, so there is no key path to fall back to.
