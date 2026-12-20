@@ -220,6 +220,16 @@ def run_make_for_missing(main_path: str, make_cmd: str) -> None:
         # and every make command there failed with EINVAL. cmd.exe does
         # honour double quotes, and so does sh, but only shlex.quote knows
         # how to escape a path safely for the latter.
+        # The path can come from a script's import(): one starting with '-'
+        # would be read as a make option (-f, --eval), so make it plainly a
+        # path. Windows names cannot hold '"', the only way out of cmd.exe's
+        # quotes; % and line breaks would still be read there, so refuse those.
+        if path_str.startswith("-"):
+            path_str = "./" + path_str
+        if os.name == "nt" and any(c in path_str for c in '"%\r\n'):
+            print(f"belfryscad: not running make for {path_str!r}: cmd.exe would read part of it",
+                  file=sys.stderr)
+            return
         quoted = f'"{path_str}"' if os.name == "nt" else shlex.quote(path_str)
         cmd = f"{make_cmd} {quoted}"
         result = subprocess.run(cmd, shell=True)

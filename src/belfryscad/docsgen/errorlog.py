@@ -3,6 +3,8 @@ from __future__ import print_function
 import sys
 import json
 
+from belfryscad.nofollow import nofollow
+
 class ErrorLog(object):
     NOTE = "notice"
     WARN = "warning"
@@ -34,7 +36,7 @@ class ErrorLog(object):
             }
             for file, line, msg, level in self.errlist
         ]
-        with open(self.REPORT_FILE, "w") as f:
+        with open(self.REPORT_FILE, "w", opener=nofollow) as f:
             f.write(json.dumps(report, sort_keys=False, indent=4))
 
     def file_has_errors(self, file):

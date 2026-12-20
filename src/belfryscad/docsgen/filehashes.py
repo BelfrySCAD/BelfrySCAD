@@ -5,6 +5,8 @@ import os.path
 import sys
 import hashlib
 
+from belfryscad.nofollow import nofollow
+
 class FileHashes(object):
     def __init__(self, hashfile):
         self.hashfile = hashfile
@@ -43,7 +45,7 @@ class FileHashes(object):
         """Writes out all known hash values.
         """
         os.makedirs(os.path.dirname(self.hashfile), exist_ok=True)
-        with open(self.hashfile, "w") as f:
+        with open(self.hashfile, "w", opener=nofollow) as f:
             for filename, hashstr in self.file_hashes.items():
                 f.write("{}|{}\n".format(filename, hashstr))
 
