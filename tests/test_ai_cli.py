@@ -9,10 +9,19 @@ during development.
 import json
 import os
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from belfryscad.window import ai_chat, ai_cli
 from belfryscad.window.ai_cli import ClaudeCliSession, _short_tool_name
+
+
+@pytest.fixture(autouse=True)
+def _claude_installed(monkeypatch):
+    """A claude CLI to build commands with, installed or not on this machine
+    (CI has none). Tests about a missing one patch this back to None."""
+    monkeypatch.setattr(ai_cli, "find_claude_cli", lambda: "/usr/bin/claude")
 
 
 class _FakeProc:
