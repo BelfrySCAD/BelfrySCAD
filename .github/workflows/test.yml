@@ -60,7 +60,7 @@ jobs:
 
       - name: Install Qt/GL dependencies
         if: runner.os == 'Linux'
-        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libgl1-mesa-dri dbus
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libgl1-mesa-dri dbus xvfb
 
       - uses: astral-sh/setup-uv@v7
         with:
@@ -69,7 +69,9 @@ jobs:
 
       - run: uv sync --frozen
 
-      - run: uv run pytest -rs   # -rs: say why each skip skipped
+      # A virtual display on Linux, so the GUI drivers (tests/gui_driver.py)
+      # run there rather than skipping for want of one.
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}uv run pytest -rs   # -rs: say why each skip skipped
 
   # Branch protection requires a check called exactly "test". A matrix job
   # reports as "test (ubuntu-latest)" and friends, so a job of that name

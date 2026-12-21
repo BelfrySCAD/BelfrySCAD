@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 import pytest
+from gui_driver import require_driver_ok
 
 from belfryscad.window.data_viewer_common import _ray_plane, place_on_reference
 from belfryscad.window.reference_3d import PLANES, RefImage, RefModel, load_model_triangles
@@ -325,8 +326,7 @@ def test_reference_edits_are_undoable(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["after_add"] == 1
