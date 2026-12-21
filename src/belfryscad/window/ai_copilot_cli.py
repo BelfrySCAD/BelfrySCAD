@@ -21,13 +21,12 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import threading
 from typing import Iterator
 
 from belfryscad.window import ai_log
-from belfryscad.window.ai_cli import NO_WINDOW, kill_tree
+from belfryscad.window.ai_cli import NO_WINDOW, cli_workdir, find_on_path, kill_tree
 from belfryscad.window.ai_providers import StreamEvent
 from belfryscad.window.ai_tools import TOOLS
 
@@ -49,7 +48,7 @@ def _is_github_copilot(path: str) -> bool:
     """
     try:
         out = subprocess.run([path, "--version"], capture_output=True, text=True,
-                             timeout=10, creationflags=NO_WINDOW).stdout
+                             timeout=10, cwd=cli_workdir(), creationflags=NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
         return False
     return "github copilot" in out.lower()
@@ -68,7 +67,7 @@ def find_copilot_cli() -> str | None:
     if (configured and os.path.isfile(configured) and os.access(configured, os.X_OK)
             and _is_github_copilot(configured)):
         return configured
-    found = shutil.which("copilot")
+    found = find_on_path("copilot")
     if found and _is_github_copilot(found):
         return found
     return None
@@ -102,13 +101,16 @@ class CopilotCliSession:
         if self._mcp_token:
             server["headers"] = {"Authorization": f"Bearer {self._mcp_token}"}
         mcp_cfg = json.dumps({"mcpServers": {"belfryscad": server}})
+        exe = find_copilot_cli()
+        if not exe:   # never a bare name, which Windows looks up in the working directory
+            raise FileNotFoundError("No GitHub copilot CLI found on PATH")
         cmd = [
             # No -p: the prompt goes in on stdin, which the CLI reads when it
             # has none. As an argument it went through cmd.exe on Windows (npm
             # installs a .cmd shim), which ends the command line at the first
             # newline -- dropping every flag below with the rest of the
             # prompt, so the CLI ran unrestricted, in plain text (#1225).
-            find_copilot_cli() or "copilot",
+            exe,
             "--output-format", "json",
             "--additional-mcp-config", mcp_cfg,
             "--available-tools", *_TOOL_NAMES,
@@ -138,15 +140,15 @@ class CopilotCliSession:
         """Run one turn and yield events until it ends."""
         tmp = self._write_attachments(images or [])
         logged = ai_log.enabled()
-        cmd, prompt = self._command(tmp), self._prompt(text)
-        if logged:
-            ai_log.log(">>", "copilot-cli", json.dumps(cmd))
-            ai_log.log(">>", "copilot-cli", prompt)
         try:
+            cmd, prompt = self._command(tmp), self._prompt(text)
+            if logged:
+                ai_log.log(">>", "copilot-cli", json.dumps(cmd))
+                ai_log.log(">>", "copilot-cli", prompt)
             self._proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, encoding="utf-8", bufsize=1, cwd=self._cwd,
+                text=True, encoding="utf-8", bufsize=1, cwd=self._cwd or cli_workdir(),
                 creationflags=NO_WINDOW,
             )
             # Fed from a thread: a prompt larger than the pipe buffer would

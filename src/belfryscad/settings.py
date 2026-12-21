@@ -89,3 +89,9 @@ def logs_dir() -> str:
     """Where the AI traffic log goes: beside backups_dir(), for the same reasons."""
     import os
     return os.path.join(os.path.dirname(backups_dir()), "logs")
+
+
+def ai_cli_dir() -> str:
+    """The empty folder the AI command-line tools run in: beside logs_dir()."""
+    import os
+    return os.path.join(os.path.dirname(backups_dir()), "ai-cli")

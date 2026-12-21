@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QPushButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from belfryscad.window.web_links import open_links_in_browser
+
 from belfryscad.window.ai_providers import (
     PRESETS, PROVIDERS, ChatMessage, StreamEvent, ToolCall, base_url_key, model_key,
     preset_for,
@@ -625,7 +627,7 @@ class AIChatPane(QWidget):
 
         self._transcript = QTextBrowser()
         self._transcript.setReadOnly(True)
-        self._transcript.setOpenExternalLinks(True)
+        open_links_in_browser(self._transcript)   # a reply's links: web only
         layout.addWidget(self._transcript, 1)
 
         # Live activity line. A local model can sit silent for a minute or

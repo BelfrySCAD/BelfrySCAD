@@ -79,7 +79,8 @@ def show_release_notes(parent=None):
     dlg.setWindowTitle("Release Notes")
     dlg.resize(760, 640)
     view = QTextBrowser(dlg)
-    view.setOpenExternalLinks(True)
+    from belfryscad.window.web_links import open_links_in_browser
+    open_links_in_browser(view)   # fetched text: web links only
     view.setMarkdown("*Fetching release notes…*")
     QVBoxLayout(dlg).addWidget(view)
 

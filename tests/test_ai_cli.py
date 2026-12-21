@@ -9,10 +9,19 @@ during development.
 import json
 import os
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from belfryscad.window import ai_chat, ai_cli
 from belfryscad.window.ai_cli import ClaudeCliSession, _short_tool_name
+
+
+@pytest.fixture(autouse=True)
+def _claude_installed(monkeypatch):
+    """A claude CLI to build commands with, installed or not on this machine
+    (CI has none). Tests about a missing one patch this back to None."""
+    monkeypatch.setattr(ai_cli, "find_claude_cli", lambda: "/usr/bin/claude")
 
 
 class _FakeProc:
@@ -274,3 +283,67 @@ class _NoThread(_NoWorker):
 
     def start(self):
         pass
+
+
+# --- the CLI is found on PATH only, and runs in a folder of BelfrySCAD's own ---
+
+def _plant(folder, name):
+    """An executable `name` in `folder`, as PATH lookup would accept it."""
+    import os
+    import sys
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / (name + (".cmd" if sys.platform == "win32" else ""))
+    p.write_text("echo planted\n")
+    p.chmod(0o755)
+    return str(p)
+
+
+def test_a_cli_in_the_working_directory_is_never_found(tmp_path, monkeypatch):
+    # shutil.which on Windows looks in the working directory first, and "."
+    # or an empty PATH entry means it everywhere: a claude.cmd inside an
+    # opened project would run in place of the real one.
+    import os
+    from belfryscad.window.ai_cli import find_on_path
+    project, real = tmp_path / "project", tmp_path / "bin"
+    _plant(project, "claude")
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", "project"]))
+    assert find_on_path("claude") is None
+    want = _plant(real, "claude")
+    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", str(real)]))
+    # normcase: PATHEXT is upper case, and Windows file names ignore case.
+    assert os.path.normcase(find_on_path("claude")) == os.path.normcase(want)
+
+
+def test_the_cli_runs_in_an_empty_folder_of_its_own(tmp_path, monkeypatch):
+    # Started in BelfrySCAD's own working directory, claude would read a
+    # hostile project's .claude/settings.json, whose hooks are commands.
+    import subprocess
+    from belfryscad.window import ai_cli
+    monkeypatch.setattr("belfryscad.settings.ai_cli_dir", lambda: str(tmp_path / "ai-cli"))
+    monkeypatch.setattr(ai_cli, "find_claude_cli", lambda: "/usr/bin/claude")
+    seen = {}
+
+    class FakePopen:
+        def __init__(self, cmd, **kw):
+            seen.update(kw)
+            raise OSError("not really starting it")
+
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    session = ai_cli.ClaudeCliSession("sys", "http://127.0.0.1:1/mcp")
+    try:
+        session._ensure_started()
+    except OSError:
+        pass
+    assert seen["cwd"] == str(tmp_path / "ai-cli")
+    assert (tmp_path / "ai-cli").is_dir()
+
+
+def test_a_missing_cli_is_never_run_by_bare_name(monkeypatch):
+    # A bare "claude" goes to CreateProcess, which looks in the working
+    # directory on Windows.
+    import pytest
+    from belfryscad.window import ai_cli
+    monkeypatch.setattr(ai_cli, "find_claude_cli", lambda: None)
+    with pytest.raises(FileNotFoundError):
+        ai_cli.ClaudeCliSession("sys", "http://127.0.0.1:1/mcp")._command()

@@ -25,8 +25,8 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
+import sys
 import threading
 from typing import Iterator
 
@@ -69,6 +69,38 @@ def kill_tree(proc: subprocess.Popen) -> None:
             pass
 
 
+def find_on_path(name: str) -> str | None:
+    """`name` as a program on PATH, never one in the working directory.
+
+    shutil.which on Windows looks in the working directory before PATH, so a
+    claude.cmd or copilot.cmd inside an opened project ran in place of the
+    real tool; an empty or relative PATH entry means the working directory
+    everywhere. Only absolute PATH entries are searched."""
+    exts = [""]
+    if sys.platform == "win32":
+        exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
+    for d in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        d = d.strip().strip('"')
+        if not os.path.isabs(d):
+            continue
+        for ext in exts:
+            p = os.path.join(d, name + ext)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
+    return None
+
+
+def cli_workdir() -> str:
+    """The working directory the AI CLIs run in: an empty folder of
+    BelfrySCAD's own. Started wherever BelfrySCAD was, they read that
+    folder's project config, and claude's .claude/settings.json can hold
+    hooks -- shell commands -- so a hostile project's would run."""
+    from belfryscad.settings import ai_cli_dir
+    d = ai_cli_dir()
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def find_claude_cli() -> str | None:
     """The claude CLI, or None.
 
@@ -85,7 +117,7 @@ def find_claude_cli() -> str | None:
                   .value(CLI_PATH_KEY, "") or "").strip()
     if configured and os.path.isfile(configured) and os.access(configured, os.X_OK):
         return configured
-    return shutil.which("claude")
+    return find_on_path("claude")
 
 
 class ClaudeCliSession:
@@ -106,8 +138,11 @@ class ClaudeCliSession:
         if self._mcp_token:
             server["headers"] = {"Authorization": f"Bearer {self._mcp_token}"}
         mcp_cfg = json.dumps({"mcpServers": {"belfryscad": server}})
+        exe = find_claude_cli()
+        if not exe:   # never a bare name, which Windows looks up in the working directory
+            raise FileNotFoundError("No claude CLI found on PATH")
         cmd = [
-            find_claude_cli() or "claude", "-p",
+            exe, "-p",
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--verbose", "--include-partial-messages", "--replay-user-messages",
@@ -128,7 +163,7 @@ class ClaudeCliSession:
             ai_log.log(">>", "claude-cli", json.dumps(self._command()))
         self._proc = subprocess.Popen(
             self._command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, bufsize=1, cwd=self._cwd,
+            stderr=subprocess.PIPE, text=True, bufsize=1, cwd=self._cwd or cli_workdir(),
             creationflags=NO_WINDOW,
         )
 
