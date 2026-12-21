@@ -148,7 +148,8 @@ def check_connection(preset: Preset, base_url: str, model: str, api_key: str,
         if preset.protocol == "anthropic":
             if not api_key and claude_cli:
                 cmd = [claude_cli, "-p", "Reply with just: OK"] + (["--model", model] if model else [])
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+                from belfryscad.window.ai_cli import cli_workdir
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=cli_workdir())
                 if r.returncode != 0:
                     why = (r.stderr or r.stdout).strip()[-300:]
                     return False, ("The Claude CLI failed. Run `claude` in a terminal to check it's "

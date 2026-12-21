@@ -15,12 +15,13 @@ already moved past.
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QThread, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontInfo, QImage, QPalette, QTextBlockFormat, QTextCursor, QTextDocument,
+from PySide6.QtGui import (QColor, QFont, QFontInfo, QImage, QPalette, QTextBlockFormat, QTextCursor, QTextDocument,
                             QTextCharFormat, QTextFormat, QTextFrameFormat, QTextTable)
 from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton,
                                 QSplitter, QTextBrowser, QTreeWidget,
                                 QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from belfryscad.window.web_links import open_web_link
 from belfryscad.window.preferences import load_preference, save_preferences
 from belfryscad.eval_stack import EVAL_STACK_BYTES
 
@@ -733,11 +734,11 @@ class DocsPane(QWidget):
             return
         if url.scheme() == _REMOTE_SCHEME:
             # The real URL rides in the path; hand it to the browser, since
-            # this pane cannot fetch over the network.
-            QDesktopServices.openUrl(QUrl(text[len(_REMOTE_SCHEME) + 1:]))
+            # this pane cannot fetch over the network. A doc comment writes
+            # it, so only a web link goes through.
+            open_web_link(QUrl(text[len(_REMOTE_SCHEME) + 1:]))
             return
-        if url.scheme() in ("http", "https"):
-            QDesktopServices.openUrl(url)
+        if open_web_link(url):
             return
         if url.scheme() != _RENDER_SCHEME:
             return
