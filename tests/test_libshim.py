@@ -177,3 +177,13 @@ def test_coverage_files_a_shimmed_origin_under_its_real_path(tmp_path):
     (origin, *_), = report.spans
     assert origin == os.path.realpath(direct)
     assert shim not in origin
+
+
+@pytest.mark.parametrize("name", [r"..\..\Roaming\Python", r"C:\Users\x", "C:x", "a\\b"])
+def test_a_name_that_is_not_one_folder_never_becomes_a_link(tmp_path, name):
+    # The name becomes a link inside the shim; `..\` or a drive would put it
+    # outside -- on Windows a junction anywhere the user can write (audit).
+    (tmp_path / "std.scad").write_text("")
+    assert detect(str(tmp_path), [f"include <{name}/std.scad>"]) is None
+    with pytest.raises(ValueError):
+        shim_dir(name, str(tmp_path))

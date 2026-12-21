@@ -84,12 +84,20 @@ def detect(src_dir: str, script_lines) -> tuple[str, str] | None:
             name, _, rest = target.partition("/")
             # No slash means a plain `include <foo.scad>`, which names no
             # library at all.
-            if not rest or not name or name in (".", ".."):
+            if not rest or not _plain_name(name):
                 continue
             for root in roots:
                 if (root / rest).is_file() and _is_whole_copy(name, root):
                     return name, str(root)
     return None
+
+
+def _plain_name(name: str) -> bool:
+    """Whether `name` is one plain folder name. It becomes the name of a link
+    inside the shim, so `..\\x`, `C:\\x` or `C:x` would put the link outside
+    it -- on Windows a junction, anywhere the user can write, which outlives
+    the run."""
+    return bool(name) and name not in (".", "..") and not any(c in name for c in "/\\:\0")
 
 
 def _installed(name: str) -> Path | None:
@@ -136,6 +144,8 @@ def _library_path_base() -> str:
 
 def _link(shim: str, name: str, real: str):
     """Point `shim/name` at `real`, by whatever means this OS allows."""
+    if not _plain_name(name):
+        raise ValueError(f"not a plain library name: {name!r}")
     dest = os.path.join(shim, name)
     try:
         os.symlink(real, dest, target_is_directory=True)
