@@ -2973,7 +2973,9 @@ grid._row_combo.setCurrentIndex(2); app.processEvents()
 t = grid._vert_table
 t.setFocus(); t.setCurrentCell(1, 0)
 t.editItem(t.item(1, 0)); app.processEvents()
-editor = QApplication.focusWidget()
+# The open editor, not the focus widget: focus is None while the window
+# is not the active one (another app frontmost), which skipped this test.
+editor = t.indexWidget(t.currentIndex())
 editor.selectAll()
 QTest.keyClicks(editor, "9")
 QTest.keyClick(editor, Qt.Key.Key_Tab); app.processEvents()
