@@ -1242,8 +1242,24 @@ class AIChatPane(QWidget):
             # Tool calls and results stay, or the model sees itself saying it
             # read a file it never read (#1225). Past turns' pictures go:
             # resent every turn, they would cost far more than they tell.
-            self._messages[:] = [m for m in history
-                                 if not (m.role == "user" and m.images and not m.text)]
+            # Anthropic thinking signatures bind to the preceding messages,
+            # so discard signatures after any image we remove.
+            kept = []
+            prefix_changed = False
+            for message in history:
+                if (message.role == "user" and message.images
+                        and not message.text):
+                    prefix_changed = True
+                    continue
+                if prefix_changed and message.role == "assistant" and message.blocks:
+                    message.blocks = [
+                        block for block in message.blocks
+                        if block.get("type") not in ("thinking", "redacted_thinking")
+                    ]
+                    if not message.blocks and not message.tool_calls and not message.text:
+                        continue
+                kept.append(message)
+            self._messages[:] = kept
         elif self._reply_text:
             self._messages.append(
                 ChatMessage(role="assistant", text=self._reply_text))

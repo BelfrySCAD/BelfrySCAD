@@ -183,16 +183,30 @@ class TestTurnHistory:
         assert errors == ["The reply was cut off at the length limit."] and ran == []
         assert worker.history[-1].text == "Here is the whole fi"
 
-    def test_pane_keeps_the_turn_without_its_pictures(self):
+    def test_pane_prunes_pictures_and_stale_thinking_signatures(self):
         from types import SimpleNamespace
         history = [ChatMessage(role="user", text="look", images=[("QUJD", "image/png")]),
-                   ChatMessage(role="assistant", text="", tool_calls=[ToolCall("t", "s", {})]),
+                   ChatMessage(role="assistant", blocks=[
+                       {"type": "thinking", "thinking": "before", "signature": "valid"},
+                   ]),
                    ChatMessage(role="tool", text="view (image attached below)", tool_call_id="t"),
                    ChatMessage(role="user", text="", images=[("QUJD", "image/png")]),
-                   ChatMessage(role="assistant", text="A cube.")]
+                   ChatMessage(role="assistant", blocks=[
+                       {"type": "thinking", "thinking": "stale", "signature": "invalid"},
+                       {"type": "redacted_thinking", "data": "stale", "signature": "invalid"},
+                       {"type": "text", "text": "A cube."},
+                       {"type": "tool_use", "id": "next", "name": "read", "input": {}},
+                   ]),
+                   ChatMessage(role="assistant", blocks=[
+                       {"type": "thinking", "thinking": "only", "signature": "invalid"},
+                   ])]
         pane = SimpleNamespace(_echo=lambda *a: None, _reply_text="", _messages=[],
                                _worker=SimpleNamespace(history=history), _thread=None,
                                _set_streaming=lambda on: None)
         pane._worker.deleteLater = lambda: None
         ai_chat.AIChatPane._on_done(pane)
-        assert pane._messages == history[:3] + history[4:]
+        assert pane._messages == history[:3] + history[4:5]
+        assert pane._messages[1].blocks == [
+            {"type": "thinking", "thinking": "before", "signature": "valid"},
+        ]
+        assert [block["type"] for block in pane._messages[-1].blocks] == ["text", "tool_use"]
