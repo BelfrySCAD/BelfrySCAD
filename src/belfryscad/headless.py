@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from belfryscad import overrides, scad_temp
+from belfryscad.eval_stack import on_eval_stack
 from belfryscad.export_name import seed_params
 
 _VALID_EXPORT_FORMATS = {"asciistl", "binstl"}
@@ -137,7 +138,8 @@ def _evaluate(parse_path: str, viewport_params: dict, quiet: bool = False, hard_
         # exists to report an ordinary syntax error early, and a strict-comma
         # rejection is reported from here instead, with the same caret
         # diagnostic the parser produces either way.
-        bodies, _id_to_node = evaluator.evaluate(parse_path, params, strict_commas=strict_commas)
+        bodies, _id_to_node = on_eval_stack(evaluator.evaluate, parse_path, params,
+                                            strict_commas=strict_commas)
     except RecursionError:
         _print_error("AST too deeply nested (recursion limit exceeded during evaluation).")
         return None

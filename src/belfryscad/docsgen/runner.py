@@ -162,6 +162,7 @@ class ScriptRunner:
         reason openscad_docsgen's logmanager writes its temp file there."""
         from openscad_cpp_evaluator import (Evaluator, EvalError,
                                              to_renderable_bodies)
+        from belfryscad.eval_stack import on_eval_stack
         from belfryscad.libshim import detect, library_shim
 
         src_dir = self.src_dir_override or src_dir
@@ -217,8 +218,8 @@ class ScriptRunner:
                 # the INSTALLED copy unless src_dir is shimmed in. See
                 # belfryscad.libshim.
                 with library_shim(detect(src_dir, script_lines)):
-                    bodies, _ids = evaluator.evaluate(path, seed_params(seeded, path),
-                                                      generate=generate)
+                    bodies, _ids = on_eval_stack(evaluator.evaluate, path,
+                                                 seed_params(seeded, path), generate=generate)
             except RecursionError:
                 result.errors.append("ERROR: AST too deeply nested "
                                      "(recursion limit exceeded during evaluation).")
