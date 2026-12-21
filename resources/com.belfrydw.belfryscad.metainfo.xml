@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.118.0" date="2026-12-20">
+      <description>
+        <p>Scripts can no longer read system files, keys, browser profiles or BelfrySCAD's own settings, and long Claude conversations in the AI pane no longer fail</p>
+      </description>
+    </release>
     <release version="1.117.0" date="2026-12-20">
       <description>
         <p>Security fixes from an audit, Copilot in the AI pane works again, and deeply nested or recursive models no longer crash</p>
