@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 import pytest
+from gui_driver import require_driver_ok
 
 
 _DRIVER = '''
@@ -100,8 +101,7 @@ def out(tmp_path_factory):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)],
                        capture_output=True, text=True, env=env, timeout=120)
-    if r.returncode != 0 or not r.stdout.strip():
-        pytest.skip(f"no Qt available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
@@ -197,8 +197,7 @@ def wrap_out(tmp_path_factory):
     driver.write_text(_WRAP_DRIVER)
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     r = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True, env=env)
-    if r.returncode != 0 or not r.stdout.strip():
-        pytest.skip(f"no Qt available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 

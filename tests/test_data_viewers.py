@@ -18,6 +18,7 @@ These test the pure-Python helpers only (`_is_grid`, `_grid_row_offsets`,
 `RegionViewer`, `_RegionViewport`) aren't covered here, consistent with the
 rest of the test suite (no existing tests instantiate Qt widgets).
 """
+from gui_driver import require_driver_ok
 import numpy as np
 from PySide6.QtCore import Qt
 
@@ -1826,8 +1827,7 @@ def test_heightfield_viewer_edits_heights_and_previews_the_surface(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt/GL available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert (out["rows"], out["cols"]) == (2, 3)
@@ -2081,8 +2081,7 @@ def test_z_scale_is_a_percentage_and_takes_an_arbitrary_one(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["presets"] == ["15%", "25%", "33%", "50%", "75%",
@@ -2203,8 +2202,7 @@ def test_deleting_a_row_or_column_asks_first(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["row_prompt"] == "Delete row 1? Its 3 heights will be removed."
@@ -2279,8 +2277,7 @@ def test_heightfield_nudge_steps_do_not_depend_on_the_z_scale(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     for pct in ("100%", "500%", "25%", "15%", "12.5%"):
@@ -2404,8 +2401,7 @@ def test_importing_an_image_builds_a_field_and_is_undoable(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     # Sampling: area-averaged down to the requested grid, and the gradient
@@ -2499,8 +2495,7 @@ def test_import_dialog_crops_and_scales_uniformly(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     # Cropping changes what is sampled, not just what is shown.
@@ -2586,8 +2581,7 @@ def test_levels_can_be_picked_off_the_image(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["has_icon"]
@@ -2722,8 +2716,7 @@ def test_bulk_radii_match_the_per_point_calculation(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     for mode, (one_by_one, bulk) in out.items():
@@ -2786,8 +2779,7 @@ def test_keyboard_zoom_rebuilds_the_vertex_markers(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["distance_after_in"] < out["distance_before"], "Zoom In moves closer"
@@ -2874,8 +2866,7 @@ def test_the_picker_cursor_is_an_eyedropper_anchored_at_its_tip(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["hotspot"] == out["expected_hotspot"], \
@@ -2942,8 +2933,7 @@ def test_a_heightfield_draws_no_skeleton_over_its_surface(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["heightfield_skeleton"] is False
@@ -3002,8 +2992,7 @@ def test_editing_a_grid_cell_stays_on_its_row(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["point"] == [9, 2, 0]
@@ -3057,8 +3046,7 @@ def test_an_arrow_key_nudge_keeps_the_grid_vertex_selected(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     sel, z1, z2 = out["after"]
@@ -3135,8 +3123,7 @@ def test_row_zero_is_the_top_of_the_field(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     # Smaller screen-y is higher up the widget.
@@ -3215,8 +3202,7 @@ def test_typing_a_sample_size_keeps_the_aspect_and_the_grid_in_step(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     # Whatever the route, the rendered field must be the size the boxes claim.
@@ -3454,8 +3440,7 @@ def test_a_grid_row_or_column_takes_one_coordinate(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["row_menu"] == ["Set Z of Row 1…"]
@@ -3527,8 +3512,7 @@ def test_drag_snap_lands_a_grid_vertex_on_multiples(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["default"] == "Off"
@@ -3584,8 +3568,7 @@ def test_a_bezier_append_finishes_a_short_segment(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     counts = {kind: {int(n): length for n, (length, _) in r.items()} for kind, r in out.items()}
@@ -3643,8 +3626,7 @@ def test_a_capped_degree_comes_back_with_the_points(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["path_one_point"] == 1
@@ -3695,8 +3677,7 @@ def test_a_drag_scrolls_the_view_a_quarter_as_fast_as_a_nudge(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     assert out["nudge"] > 0
@@ -3738,8 +3719,7 @@ def test_the_length_entry_shows_only_with_fixed_length_on(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     r = subprocess.run([sys.executable, str(driver)], capture_output=True,
                        text=True, env=env)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     out = json.loads(r.stdout.strip().splitlines()[-1])
 
     def names(state):

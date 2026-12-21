@@ -11,6 +11,7 @@ import struct
 import zlib
 
 import pytest
+from gui_driver import require_driver_ok
 
 from belfryscad.docsgen.imagemanager import ImageRequest
 from belfryscad.docsgen.preview import build_preview, markdown_for_qt
@@ -1308,8 +1309,7 @@ def test_error_pane_hides_when_clean_and_shows_full_messages(tmp_path):
     driver = tmp_path / "_errpane.py"
     driver.write_text(_ERROR_PANE_DRIVER)
     r = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
 
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["order"] == ["QTreeWidget", "QTextBrowser"], \
@@ -1699,8 +1699,7 @@ def test_render_actions_use_the_live_buffer(tmp_path):
     driver = tmp_path / "_live.py"
     driver.write_text(_LIVE_SOURCE_DRIVER)
     r = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True)
-    if r.returncode != 0:
-        pytest.skip(f"no Qt GUI available here: {(r.stderr or '').strip()[-200:]}")
+    require_driver_ok(r)
     queued = json.loads(r.stdout.strip().splitlines()[-1])
     rerender, render_all, fallback = queued[1], queued[2], queued[3]
     assert "Example(3D,Med)" in rerender[0] and rerender[2] == ["images/lib/x.png"]
