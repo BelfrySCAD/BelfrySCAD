@@ -311,7 +311,8 @@ def test_a_cli_in_the_working_directory_is_never_found(tmp_path, monkeypatch):
     assert find_on_path("claude") is None
     want = _plant(real, "claude")
     monkeypatch.setenv("PATH", os.pathsep.join(["", ".", str(real)]))
-    assert find_on_path("claude") == want
+    # normcase: PATHEXT is upper case, and Windows file names ignore case.
+    assert os.path.normcase(find_on_path("claude")) == os.path.normcase(want)
 
 
 def test_the_cli_runs_in_an_empty_folder_of_its_own(tmp_path, monkeypatch):
