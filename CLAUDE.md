@@ -13,7 +13,7 @@ BelfrySCAD is a hybrid procedural CAD application combining OpenSCAD-style scrip
 - **UI Framework**: PySide6 (Qt)
 - **Code Editor**: `QPlainTextEdit` + `QSyntaxHighlighter` (PySide6 built-ins; text layer only — not semantically aware)
 - **Parser**: openscad_cpp_parser (C++, Bison `lalr1.cc`; generates an AST with file/line/col/span metadata; parses full OpenSCAD syntax but has no knowledge of built-in functions/modules — the evaluator implements all built-ins). Not a dependency of this project directly: it is vendored at `external/openscad_cpp_parser` inside openscad_cpp_evaluator and built with it.
-- **Evaluator**: openscad_cpp_evaluator ≥1.31.0 (C++ with nanobind bindings; walks the parser's AST and produces Manifold geometry — the two-pass resolve/generate pipeline, built-ins, `ManifoldCache`, profiling; GUI-agnostic, callback-injection API). The only OpenSCAD-side dependency in `pyproject.toml`, fetched from PyPI as a wheel; see its own `CLAUDE.md` for the full architecture reference.
+- **Evaluator**: openscad_cpp_evaluator (minimum version in `pyproject.toml`; C++ with nanobind bindings; walks the parser's AST and produces Manifold geometry — the two-pass resolve/generate pipeline, built-ins, `ManifoldCache`, profiling; GUI-agnostic, callback-injection API). The only OpenSCAD-side dependency in `pyproject.toml`, fetched from PyPI as a wheel; see its own `CLAUDE.md` for the full architecture reference.
 - **CSG Kernel**: Manifold (union, difference, intersection, boolean ops)
 - **Renderer**: ModernGL (GPU mesh rendering, camera controls)
 - **Language**: Python
@@ -35,7 +35,7 @@ The parser produces **no partial AST** — it either succeeds fully or fails ent
 - Display last valid geometry while code is invalid
 - Never block the UI or break the viewport
 
-### Bidirectional Loop (future-critical, v1 groundwork required)
+### Bidirectional Loop
 
 Dragging geometry in the viewport:
 ```
@@ -227,10 +227,7 @@ however far `pyproject.toml`/`uv.lock` have moved on. Use **`briefcase update -r
 
 Nothing warns about this, and every surface lies convincingly: the build prints
 `Built ... BelfrySCAD.app`, and the app reports its own bumped version, because
-that comes from the app package. Caught in practice with BelfrySCAD at 0.76.1
-bundling `openscad_cpp_evaluator` **0.37.0** — three releases behind, so the
-bundle had none of `render()` expressions, the touching-shells weld fix,
-`polyhedron(vnf)` or `object()`'s delete entry.
+that comes from the app package.
 
 Check what actually landed rather than trusting the build log:
 
@@ -248,7 +245,7 @@ dev environment, is the code you shipped.
 
 `briefcase update` and `briefcase build` never rewrite `build/belfryscad/macos/app/BelfrySCAD.app/Contents/Info.plist` — only `briefcase create` generates it, from the `pyproject.toml` values as they stood at scaffold time. So after any version bump the bundle keeps reporting the *old* `CFBundleShortVersionString`, and the same applies to anything else the plist bakes in (`LSMinimumSystemVersion` from `[tool.briefcase.app.belfryscad.macOS] min_os_version`, the bundle identifier, the document-type declarations).
 
-Nothing warns about this. Both values had drifted a long way before anyone looked: the plist still said `0.1.0` and `12.0` while `pyproject.toml` said `0.68.1` and `13.3` — the app itself reported 0.68.1 correctly the whole time, since that comes from the installed package, not the plist. The stale `LSMinimumSystemVersion` was the real problem: it advertised macOS 12 support for a bundle whose `openscad_cpp_evaluator` wheel needs 13.3.
+Nothing warns about this: the app reports its version from the installed package, not the plist. A stale `LSMinimumSystemVersion` matters most, because it can advertise a macOS version that the `openscad_cpp_evaluator` wheel does not support (it needs 13.3).
 
 To refresh it, regenerate the scaffold rather than hand-editing the plist (a hand edit is silently discarded the next time anyone runs `create`):
 
@@ -289,7 +286,7 @@ See `docs/docsgen.md`.
 vendored **very nearly unchanged** under `src/belfryscad/docsgen/` — only its
 two OpenSCAD-launching modules (`imagemanager.py`, `logmanager.py`) are
 reimplemented, keeping the upstream names so nothing else needed editing, and
-the parser carries two deliberate departures. `parse_lines` blanks `/* ... */`
+the parser carries six deliberate departures. `parse_lines` blanks `/* ... */`
 block comments first (`block_comments.py`), because a `//` inside one is not
 a documentation comment and upstream documents it anyway (#415). And an error
 raised while reading a block's body now reports **the line at fault**:
@@ -342,12 +339,9 @@ worker thread over a directory of suites, and its overlay reads the same `Covera
 `docs/editor.md`. `merge_spans` abspaths every origin, so one library reached as `lib.scad` from
 beside it and `../lib.scad` from a subdirectory is one file, not two half-covered ones.
 
-**There is no `--coverage FILE.scad`.** It existed, and was removed as redundant: coverage of one
-run answers a question worth little — coverage is about what a *suite* misses — and a script that
-wants measuring anyway can be wrapped in a one-line `.scadtest`.
-`--coverage` without `--test` now exits 2 with that advice rather than falling through to the GUI
-(`_parse_args` tolerates unknown arguments, so it otherwise opened a window and looked like the
-flag had silently broken).
+**There is deliberately no `--coverage FILE.scad`:** coverage is about what a *suite* misses, and a
+single script can be wrapped in a one-line `.scadtest`. `--coverage` without `--test` exits 2 with
+that advice; `_parse_args` tolerates unknown arguments, so without the check it would open the GUI.
 
 ## Further Documentation
 
