@@ -12,6 +12,9 @@ feature edges (a boundary, or where the surface turns by more than
 `FEATURE_ANGLE`), so a cube edge split by a vertex on it still measures
 its whole length.
 
+A **hole** (#1270) is an inner boundary loop of a face: the rim of a drilled
+hole, a slot, a window.
+
 Pure numpy, no GL or Qt.
 """
 from __future__ import annotations
@@ -34,14 +37,26 @@ class Face:
 
 
 @dataclass
+class Hole:
+    rim: np.ndarray                  # (K, 3), in order round the loop
+    centre: np.ndarray               # the rim polygon's area centroid
+    normal: np.ndarray               # of the face it is in
+    diameter: float | None = None    # over the corners, when the rim is a circle
+
+    def segments(self) -> list:
+        return list(zip(self.rim, np.roll(self.rim, -1, axis=0)))
+
+
+@dataclass
 class Feature:
     """One selection: a point, an edge or a face."""
     kind: str                        # "point" | "edge" | "face"
     point: np.ndarray                # the point; an edge's midpoint; a face's centroid
-    tag: str = ""                    # a point's origin: vertex / edge cp / face cp / face
+    tag: str = ""                    # a point's origin: vertex / edge cp / face cp / hole cp / face
     a: np.ndarray | None = None      # edge endpoints
     b: np.ndarray | None = None
     face: Face | None = None
+    diameter: float | None = None    # a round hole's, when the point is its centre
 
     def segments(self) -> list:
         """What to draw to show this selection."""
@@ -55,6 +70,45 @@ class Feature:
 def _unit(v):
     n = float(np.linalg.norm(v))
     return v / n if n > 0 else v
+
+
+def _simple_loops(succ: dict) -> list:
+    """The simple loops of directed boundary edges `succ` (vertex -> the
+    vertices it leads to). A walk that comes back to a vertex splits off the
+    loop it just closed, so two holes that touch at a corner stay two."""
+    loops = []
+    for start in list(succ):
+        while succ.get(start):
+            path, at = [start], {start: 0}
+            while succ.get(path[-1]):
+                nxt = succ[path[-1]].pop()
+                if nxt in at:
+                    k = at[nxt]
+                    loops.append(path[k:])
+                    for v in path[k + 1:]:
+                        del at[v]
+                    del path[k + 1:]
+                else:
+                    at[nxt] = len(path)
+                    path.append(nxt)
+    return loops
+
+
+def _circle_diameter(rim, centre) -> float | None:
+    """The diameter over the corners of a regular polygon of 5 or more sides
+    (what a `$fn` circle is), or None. Four equal corners are a square hole,
+    whose diagonal nobody would call a diameter."""
+    a, b = rim - np.roll(rim, 1, axis=0), np.roll(rim, -1, axis=0) - rim
+    la, lb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
+    straight = np.einsum("ij,ij->i", a, b) > (1 - 1e-7) * la * lb
+    pts = rim[~straight]             # a vertex part-way along a side is no corner
+    if len(pts) < 5:
+        return None
+    r = np.linalg.norm(pts - centre, axis=1)
+    side = np.linalg.norm(np.roll(pts, -1, axis=0) - pts, axis=1)
+    if np.ptp(r) > 1e-3 * r.mean() or np.ptp(side) > 1e-3 * r.mean():
+        return None
+    return float(2 * r.mean())
 
 
 class MeshTopology:
@@ -101,6 +155,9 @@ class MeshTopology:
         dots = np.einsum("ij,ij->i", self.normal[t1], self.normal[t2])
         feature[two] = dots < np.cos(np.radians(FEATURE_ANGLE))
         self.feature = feature
+        flat = dots > _COPLANAR_COS
+        self._coplanar = (t1[flat], t2[flat])
+        self._holes: list[Hole] | None = None
 
         # One position per vertex id, and the feature edges at each vertex.
         self.pos = np.zeros((len(uniq_keys), 3))
@@ -183,6 +240,100 @@ class MeshTopology:
         self._faces.append(face)
         return face
 
+    def holes(self) -> list[Hole]:
+        """Every hole in every planar face (cached). Only a face whose Euler
+        characteristic says it has one is walked in Python, so a big mesh
+        with few holes costs a few sorts."""
+        if self._holes is None:
+            self._holes = self._find_holes()
+            if self._holes:
+                self._hole_n = np.array([h.normal for h in self._holes])
+                self._hole_c = np.array([h.centre for h in self._holes])
+                self._hole_r = np.array([np.linalg.norm(h.rim - h.centre, axis=1).max()
+                                         for h in self._holes])
+        return self._holes
+
+    def _face_labels(self) -> np.ndarray:
+        """A label per triangle, the same across each planar face: connected
+        components over the coplanar edges, hooking roots onto smaller ones."""
+        lab = np.arange(len(self.vid))
+        a, b = self._coplanar
+        while True:
+            ra, rb = lab[a], lab[b]
+            split = ra != rb
+            if not split.any():
+                return lab
+            a, b, ra, rb = a[split], b[split], ra[split], rb[split]
+            np.minimum.at(lab, np.maximum(ra, rb), np.minimum(ra, rb))
+            while not np.array_equal(lab, lab[lab]):
+                lab = lab[lab]
+
+    def _find_holes(self) -> list[Hole]:
+        n, nv, ne = len(self.vid), len(self.pos), len(self.edge_verts)
+        if n == 0:
+            return []
+        lab = self._face_labels()
+        count = np.bincount(lab, minlength=n)
+        big = np.nonzero(count[lab] >= 3)[0]        # no smaller face can have a hole
+        keys = (lab[big][:, None] * ne + self.eid[big]).reshape(-1)
+        uniq_e, inv, uses = np.unique(keys, return_inverse=True, return_counts=True)
+        uniq_v = np.unique((lab[big][:, None] * nv + self.vid[big]).reshape(-1))
+        euler = (count - np.bincount(uniq_e // ne, minlength=n)
+                 + np.bincount(uniq_v // nv, minlength=n))
+        holed = (count >= 3) & (euler < 1)
+        rim = np.nonzero((uses[inv] == 1) & np.repeat(holed[lab[big]], 3))[0]
+        tri, k = big[rim // 3], rim % 3
+        succ: dict[int, dict] = {}
+        for f, a, b in zip(lab[tri].tolist(), self.vid[tri, k].tolist(),
+                           self.vid[tri, (k + 1) % 3].tolist()):
+            succ.setdefault(f, {}).setdefault(a, []).append(b)
+        found = []
+        for f, edges in succ.items():
+            normal = self.normal[f]
+            for loop in _simple_loops(edges):
+                pts = self.pos[loop]
+                # Twice the signed area of each triangle of the fan. A face's
+                # outside runs anticlockwise about its normal, its holes the
+                # other way.
+                d = pts - pts[0]
+                fan = np.cross(d[1:-1], d[2:]) @ normal
+                total = float(fan.sum())
+                if len(loop) < 3 or total >= -self.tol ** 2:
+                    continue
+                mids = (d[1:-1] + d[2:]) / 3
+                centre = pts[0] + (mids * fan[:, None]).sum(axis=0) / total
+                found.append(Hole(pts, centre, normal.copy(), _circle_diameter(pts, centre)))
+        return found
+
+    def hole_through(self, origin, direction, t_max: float = np.inf):
+        """(t, Hole) for the nearest hole a ray enters from the front of its
+        face, before `t_max`, or None."""
+        if not self.holes():
+            return None
+        o, d = np.asarray(origin, dtype=np.float64), np.asarray(direction, dtype=np.float64)
+        denom = self._hole_n @ d
+        front = denom < -1e-9
+        t = np.where(front, np.einsum("ij,ij->i", self._hole_n, self._hole_c - o)
+                     / np.where(front, denom, 1.0), np.inf)
+        # What fills a hole flush with its face is hit at the same distance
+        # as the hole is entered, give or take a float32 ray.
+        near = front & (t > 0) & (t * (1 + 1e-5) < t_max)
+        for i in np.nonzero(near)[0][np.argsort(t[near])]:
+            p, hole = o + t[i] * d, self._holes[i]
+            if np.linalg.norm(p - hole.centre) <= self._hole_r[i] and _inside(p, hole):
+                return float(t[i]), hole
+        return None
+
+
+def _inside(p, hole: Hole) -> bool:
+    """Whether `p`, in the plane of `hole`, is within its rim (even-odd)."""
+    u, v = [i for i in range(3) if i != int(np.argmax(np.abs(hole.normal)))]
+    a, b = hole.rim, np.roll(hole.rim, -1, axis=0)
+    cross = (a[:, v] > p[v]) != (b[:, v] > p[v])
+    a, b = a[cross], b[cross]
+    x = a[:, u] + (p[v] - a[:, v]) * (b[:, u] - a[:, u]) / (b[:, v] - a[:, v])
+    return bool(np.count_nonzero(x > p[u]) % 2)
+
 
 # -- measurements ---------------------------------------------------------
 
@@ -232,7 +383,8 @@ def _angle(u, v) -> float:
 def describe(f: Feature, n: int) -> str:
     """One selection, as the console reports it."""
     if f.kind == "point":
-        return f"selection {n} point {_lit(f.point)} [{f.tag}]"
+        across = "" if f.diameter is None else f" diameter {_fmt(f.diameter)}"
+        return f"selection {n} point {_lit(f.point)} [{f.tag}]{across}"
     if f.kind == "edge":
         return (f"selection {n} edge length {_fmt(float(np.linalg.norm(f.b - f.a)))} "
                 f"from {_lit(f.a)} to {_lit(f.b)}")
