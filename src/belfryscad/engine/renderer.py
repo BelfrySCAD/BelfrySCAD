@@ -3104,18 +3104,47 @@ class SceneRenderer:
                         (0.7, 0.7), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7))
     ]
 
+    @staticmethod
+    def _topology(buf):
+        """The buffer's MeshTopology, built on first use and dropped with the
+        buffer at the next render (~0.1 s for 110K triangles, ~0.65 s for
+        680K)."""
+        topo = getattr(buf, "_topology", None)
+        if topo is None:
+            from .mesh_features import MeshTopology
+            topo = buf._topology = MeshTopology(buf.cpu_v0, buf.cpu_v1, buf.cpu_v2)
+        return topo
+
+    def _probe(self, px: float, py: float, w: int, h: int):
+        """What a measuring click at (px, py) lands on: (hit, hole, missed).
+
+        `hit` is ray_cast_point's, for the cursor or the nearest probe round
+        it that hits. `hole` is the mesh_features.Hole the cursor itself is
+        in, if any (#1270), and `missed` whether the cursor's own ray hit
+        nothing, as it does looking straight through one."""
+        origin, direction = self.camera_ray(px, py, w, h)
+        hit = self.ray_cast_point(origin, direction)
+        missed = hit is None
+        t, hole = np.inf if missed else float(np.linalg.norm(hit[0] - origin)), None
+        for buf in self._buffers:
+            if buf.role == "background" or len(buf.cpu_v0) == 0:
+                continue
+            found = self._topology(buf).hole_through(origin, direction, t)
+            if found is not None:
+                t, hole = found
+        if missed:
+            for ox, oy in self._SNAP_PROBES[1:]:
+                hit = self.ray_cast_point(*self.camera_ray(px + ox, py + oy, w, h))
+                if hit is not None:
+                    break
+        return hit, hole, missed
+
     def snap_at(self, px: float, py: float, w: int, h: int):
         """Snap a click at (px, py) to the model. Returns (point, kind) or
         None if nothing is under or near the cursor."""
-        hit = None
-        ray_origin = ray_dir = None
-        for ox, oy in self._SNAP_PROBES:
-            ray_origin, ray_dir = self.camera_ray(px + ox, py + oy, w, h)
-            hit = self.ray_cast_point(ray_origin, ray_dir)
-            if hit is not None:
-                break
+        hit, hole, missed = self._probe(px, py, w, h)
         if hit is None:
-            return None
+            return None if hole is None else (hole.centre.copy(), SNAP_HOLE)
         point, tri, buf, idx = hit
         aspect = w / h if h > 0 else 1.0
         mvp = self.camera.projection_matrix(aspect) @ self.camera.view_matrix()
@@ -3124,7 +3153,11 @@ class SceneRenderer:
         # real cursor position, so an offset probe cannot drag the result
         # towards whichever neighbour it happened to land on.
         cursor_o, cursor_d = self.camera_ray(px, py, w, h)
-        return choose_snap(point, tri, edges, cursor_o, cursor_d, mvp, px, py, w, h)
+        snap = choose_snap(point, tri, edges, cursor_o, cursor_d, mvp, px, py, w, h)
+        rival = None if snap[1] == SNAP_FACE else snap[0]
+        if hole is not None and hole_centre_wins(hole.centre, missed, rival, mvp, px, py, w, h):
+            return hole.centre.copy(), SNAP_HOLE
+        return snap
 
     def feature_at(self, px: float, py: float, w: int, h: int,
                    vertex_px: float = 14.0, edge_px: float = 10.0):
@@ -3133,27 +3166,36 @@ class SceneRenderer:
         Returns (Feature, highlight segments) or None. Priority is vertex,
         edge midpoint, face centroid, edge, then face: the points first, as
         in choose_snap, because near any of them the edge or face under it
-        is always at least as close. Each buffer's MeshTopology is built on
-        first use and dropped with the buffer at the next render (~0.1 s
-        for 110K triangles, ~0.65 s for 680K).
+        is always at least as close. The centre of a hole the cursor is in
+        (#1270) comes in where hole_centre_wins() says.
         """
-        from .mesh_features import Feature, MeshTopology
-        hit = None
-        for ox, oy in self._SNAP_PROBES:
-            ray_origin, ray_dir = self.camera_ray(px + ox, py + oy, w, h)
-            hit = self.ray_cast_point(ray_origin, ray_dir)
-            if hit is not None:
-                break
-        if hit is None:
-            return None
-        _point, tri, buf, idx = hit
-        topo = getattr(buf, "_topology", None)
-        if topo is None:
-            topo = buf._topology = MeshTopology(buf.cpu_v0, buf.cpu_v1, buf.cpu_v2)
+        from .mesh_features import Feature
+        hit, hole, missed = self._probe(px, py, w, h)
         aspect = w / h if h > 0 else 1.0
         mvp = self.camera.projection_matrix(aspect) @ self.camera.view_matrix()
         cursor_o, cursor_d = self.camera_ray(px, py, w, h)
+        picked = rival = None
+        if hit is not None:
+            picked = self._feature_on(hit, cursor_o, cursor_d, mvp, px, py, w, h,
+                                      vertex_px, edge_px)
+            f = picked[0]
+            if f.tag == "face cp":      # a blind hole's floor: under its rim's centre
+                return picked
+            if f.kind == "point":
+                rival = f.point
+            elif f.kind == "edge":
+                rival = _closest_point_on_segment_to_ray(f.a, f.b, cursor_o, cursor_d)
+        if hole is not None and hole_centre_wins(hole.centre, missed, rival, mvp, px, py,
+                                                 w, h, vertex_px):
+            return (Feature("point", hole.centre.copy(), "hole cp", diameter=hole.diameter),
+                    hole.segments())
+        return picked
 
+    def _feature_on(self, hit, cursor_o, cursor_d, mvp, px, py, w, h, vertex_px, edge_px):
+        """feature_at's choice among what the hit triangle offers."""
+        from .mesh_features import Feature
+        _point, tri, buf, idx = hit
+        topo = self._topology(buf)
         verts = np.asarray(tri, dtype=np.float64)
         k = nearest_point_index(verts, mvp, px, py, w, h, vertex_px)
         if k >= 0:
@@ -3550,6 +3592,29 @@ def _project_to_screen(point: np.ndarray, mvp: np.ndarray, w: int, h: int) -> tu
 SNAP_VERTEX = "vertex"
 SNAP_EDGE = "edge"
 SNAP_FACE = "face"
+SNAP_HOLE = "hole center"
+
+
+def hole_centre_wins(centre, missed: bool, rival, mvp: np.ndarray, px: float, py: float,
+                     w: int, h: int, near_px: float = 14.0) -> bool:
+    """Whether a click inside a hole means the hole's centre (#1270).
+
+    `rival` is the vertex or edge point the click would snap to otherwise,
+    or None for bare surface. Looking straight through (`missed`), anywhere
+    in the hole will do unless a vertex or edge is near. Where something
+    shows through it, a wall or whatever is behind, the click must be near
+    the centre, as for any other point. Either way the centre beats a rival
+    only by being the nearer on screen, which is what lets a hole a few
+    pixels wide be picked at all.
+    """
+    if missed and rival is None:
+        return True
+
+    def away(p):
+        s = _project_to_screen(p, mvp, w, h)
+        return math.inf if s is None else math.hypot(s[0] - px, s[1] - py)
+    d = away(centre)
+    return d < near_px and (rival is None or d < away(rival))
 
 
 def triangle_normal(v0: np.ndarray, v1: np.ndarray, v2: np.ndarray) -> np.ndarray:

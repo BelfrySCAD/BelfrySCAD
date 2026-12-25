@@ -225,15 +225,27 @@ Three viewport measuring tools, toggled from the toolbar and mutually exclusive 
 | Angle | Three points | Angle at the second, the vertex |
 | Edges and Faces (#1131) | Two points, edges or faces | Everything the pair defines (below) |
 
-Each click ray-casts to a surface point (`SceneRenderer.ray_cast_point`), then `snap_at()`/`choose_snap()` snap it to a vertex or feature edge if one is near in *screen* space, falling back to the raw surface point. Priority is vertex, then edge, then face.
+Each click ray-casts to a surface point (`SceneRenderer.ray_cast_point`), then `snap_at()`/`choose_snap()` snap it to a vertex or feature edge if one is near in *screen* space, falling back to the raw surface point. Priority is vertex, then edge, then face, with a hole's centre as below.
 
 The edges offered are filtered by `feature_edges_of_triangle()`, which keeps an edge only if it is a boundary or its dihedral angle is sharp. Without that, a flat square face — two triangles — would offer its triangulation diagonal as a snap target, which moves when `$fn` changes and means nothing.
+
+### Hole centres
+
+A click inside a hole measures from the hole's **centre**, in all three tools (#1270). A through-hole has nothing under the cursor to hit, so such a click used to be refused as a miss. `MeshTopology.holes()` finds them: a hole is an inner boundary loop of a planar face, and its centre is the area centroid of that loop, so it is exact for a circle, a square, a slot or a window, and a stray vertex part-way along a side does not move it. The point lies in the plane of the face the hole is in. A rim that is a regular polygon of five or more sides also has a **diameter**, over its corners, as `circle(d=)` means it. A hole drilled into a curved surface has no planar rim and is not found.
+
+`SceneRenderer._probe()` asks `hole_through()` which hole the cursor's ray enters, from the front and before it hits anything. That order is what leaves out a boss (the same loop in the plate's face, but the boss is hit first) and a flush inlay. `hole_centre_wins()` then decides:
+
+- looking straight through, anywhere in the hole gives the centre, unless a vertex or edge is within snapping range;
+- where the hole's wall or another part shows through it, the click must be within 14 px of the centre;
+- either way the centre beats a vertex or edge only by being nearer on screen, so a hole a few pixels wide can still be picked.
+
+A blind hole's floor keeps its own `face cp` in Edges and Faces. Finding the holes needs the `MeshTopology`, so Linear and Angle now build it on the first hover too; the holes add ~0.4 s for a 400K-triangle plate with 1,500 holes and almost nothing for a mesh without any.
 
 ### Edges and Faces
 
 The viewport holds triangle soup, so `engine/mesh_features.py`'s `MeshTopology` recovers adjacency by matching corners by position (packed int64 keys and 1-D `np.unique`: ~0.1 s for 110K triangles, ~0.65 s for 680K). It is built on the first hover after a render and cached on the `MeshBuffer`, which the next render discards. A **face** is a connected set of coplanar triangles, so a cube side is one face and each facet of a `$fn` cylinder is its own: true to the mesh. An **edge** is a straight run of feature edges (the same 20° rule), so a cube edge split by a vertex on it still measures its full length.
 
-`SceneRenderer.feature_at()` picks, in priority order: a vertex (highlighting the edges meeting there), an edge's midpoint, a face's centroid (the points are tagged `vertex`/`edge cp`/`face cp`), then the edge, then the face (its outline highlighted). The first selection is logged at once: an edge's length and ends, a face's normal, area and centroid. The second completes the measurement, and every line `mesh_features.measure()` has for the pair goes to the console under `Measurements:`:
+`SceneRenderer.feature_at()` picks, in priority order: a vertex (highlighting the edges meeting there), an edge's midpoint, a face's centroid (the points are tagged `vertex`/`edge cp`/`face cp`, or `hole cp` for a hole's centre, which also reports its diameter), then the edge, then the face (its outline highlighted). The first selection is logged at once: an edge's length and ends, a face's normal, area and centroid. The second completes the measurement, and every line `mesh_features.measure()` has for the pair goes to the console under `Measurements:`:
 
 | Pair | Reports |
 |---|---|
