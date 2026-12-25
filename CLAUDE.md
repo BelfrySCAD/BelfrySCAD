@@ -78,7 +78,8 @@ Requires every AST node to carry both its **source span** (file/line/col) and it
   plain function call: it runs the user module `name` with the arguments, as a module call would bind
   them, and returns the same object. Being a function call, it **parses in OpenSCAD**, so a script
   can guard it with `!is_undef($_SUPPORTED_FEATURE) && supported_feature("render-module")` and
-  fall back, which the `render()` expression's syntax cannot do.
+  fall back, which the `render()` expression's syntax cannot do. Evaluator ≥1.75.0 (feature level 2)
+  also takes a module value there, `render_module(lib.mod.plate, 5)` for an imported library's.
 - **Language extension — `children(separate=true)`**: the forwarded children are spliced into
   the surrounding block as **real statements**, one per child, instead of arriving as the single
   statement a `children()` call normally is. Everything follows from that:
