@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.122.1" date="2026-12-25">
+      <description>
+        <p>Fixes a library loaded with import() drawing the wrong shape when your script sets a variable the library also uses</p>
+      </description>
+    </release>
     <release version="1.122.0" date="2026-12-25">
       <description>
         <p>Export STEP when FreeCAD is installed, with cylinders kept as true cylinders, and export OpenSCAD's .csg format, which keeps shapes exact</p>
