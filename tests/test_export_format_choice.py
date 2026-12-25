@@ -36,6 +36,18 @@ def test_every_writable_format_is_offered():
     assert {e for _f, e in _EXPORT_FORMATS} == set(export_extensions())
 
 
+def test_step_is_listed_only_where_freecad_can_write_it(monkeypatch):
+    """...but a typed "part.step" is always STEP, so that without FreeCAD it
+    gets an explanation and not "part.step.3mf"."""
+    from belfryscad import step_export
+    from belfryscad.window.main_window import _offered_formats
+    monkeypatch.setattr(step_export, "find_freecad", lambda: "/x/freecadcmd")
+    assert _offered_formats() == _EXPORT_FORMATS
+    monkeypatch.setattr(step_export, "find_freecad", lambda: None)
+    assert {e for _f, e in _EXPORT_FORMATS} - {e for _f, e in _offered_formats()} == {".step"}
+    assert _resolve_export_format("/x/part.step", THREE_MF) == ("/x/part.step", ".step")
+
+
 def test_the_dialog_and_the_cli_accept_the_same_formats():
     """A format the Export dialog offers but `-o` rejects (or the reverse)
     is the kind of gap nobody notices until it bites."""

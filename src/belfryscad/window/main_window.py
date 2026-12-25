@@ -64,10 +64,10 @@ _ICONS_DIR = Path(__file__).parent.parent / "resources" / "icons"
 # 3MF leads because it is the only one that carries colour, separate objects
 # and per-triangle colour at once, i.e. everything split_bodies_for_export
 # produces; STL keeps none of it.
-# Every format the evaluator can write, 3MF first because it is the default
+# Every format there is, 3MF first because it is the default
 # and STL second because it is what most people reach for. The rest follow
 # the writer table's own order. This list must stay equal (as a set) to
-# openscad_cpp_evaluator's exportExtensions(): a format missing here cannot
+# exporters.export_extensions(): a format missing here cannot
 # be chosen OR typed, because _resolve_export_format only recognises
 # suffixes it contains -- typing "part.off" while OFF was absent produced
 # "part.off.3mf".
@@ -91,7 +91,18 @@ _EXPORT_FORMATS = (
     # A scene for POV-Ray to render, not a mesh for a machine: framed by the
     # viewport's camera as it stands at export time (_export).
     ("POV-Ray Files (*.pov)", ".pov"),
+    # The model as plain OpenSCAD calls, exact shapes and all.
+    ("OpenSCAD CSG Files (*.csg)", ".csg"),
+    # Not the evaluator's: an installed FreeCAD writes it (step_export.py).
+    ("STEP Files (*.step)", ".step"),
 )
+
+
+def _offered_formats() -> tuple:
+    """_EXPORT_FORMATS less what cannot be written here: STEP needs FreeCAD.
+    Typing ".step" still means STEP, and gets told so."""
+    from belfryscad import step_export
+    return _EXPORT_FORMATS if step_export.find_freecad() else tuple(f for f in _EXPORT_FORMATS if f[1] != ".step")
 
 
 def redo_shortcuts() -> list:
@@ -3779,7 +3790,7 @@ class MainWindow(QMainWindow):
         # actually produces. STL keeps none of it. (3MF is always available
         # now that it is written directly rather than through lib3mf, which
         # had no wheels for ARM platforms.)
-        filters = ";;".join(f for f, _e in _EXPORT_FORMATS)
+        filters = ";;".join(f for f, _e in _offered_formats())
         # A full Export opens on the format exported last, too (#863).
         last = quick_ext or load_preference("export/lastFormat", str)
         selected = next((f for f, e in _EXPORT_FORMATS if e == last), "")
@@ -3820,6 +3831,7 @@ class MainWindow(QMainWindow):
         error, or None. `remember` updates the last export's format and
         folder; a demo script's @export leaves them alone."""
         ext = ext or os.path.splitext(path)[1].lower()
+        from belfryscad import step_export
         if options is None:
             options = saved_values(ext)
         try:
@@ -3837,7 +3849,14 @@ class MainWindow(QMainWindow):
                 # The scene is framed as the viewport is now, so a POV-Ray
                 # render shows what was on screen when Export was chosen.
                 kwargs["pov_camera"] = exporters.pov_camera(self._viewport_params())
-            for problem in exporters.export_model(path, self._geometry, **kwargs):
+            if ext == ".step":
+                progress, kwargs["step_wait"] = self._step_progress()
+            try:
+                problems = exporters.export_model(path, self._geometry, **kwargs)
+            finally:
+                if ext == ".step":
+                    progress.close()
+            for problem in problems:
                 self.log(f"WARNING: export: {problem}")
             self.log(f"Exported to {path}")
             if remember:
@@ -3846,6 +3865,8 @@ class MainWindow(QMainWindow):
                                   "export/lastSource": str(tab.file_path) if tab is not None and tab.file_path else ""})
             if self._demo_recorder is not None:
                 self._demo_recorder.note_export(path)
+        except step_export.Cancelled as e:
+            self.log(str(e))
         except Exception as e:
             # Not every export failure is an OSError: SVG refuses a model
             # that is not all 2D, and the evaluator raises EvalError for
@@ -3853,6 +3874,22 @@ class MainWindow(QMainWindow):
             # other export problem gets, instead of a traceback on stderr.
             return str(e)
         return None
+
+    def _step_progress(self):
+        """(dialog, step_export's `wait`): a STEP export runs FreeCAD, for a
+        second or for minutes, so it says so and can be cancelled."""
+        from PySide6.QtWidgets import QProgressDialog
+        progress = QProgressDialog("FreeCAD is writing the STEP file…", "Cancel", 0, 0, self)
+        progress.setWindowTitle("Export")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.show()
+
+        def wait():
+            QApplication.processEvents()
+            return not progress.wasCanceled()
+        wait()
+        return progress, wait
 
     def _current_slicer(self):
         """The slicer chosen last time, if it is still there."""

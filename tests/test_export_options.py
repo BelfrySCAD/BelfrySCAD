@@ -206,8 +206,10 @@ def test_every_formats_dialog_answers_survive_a_real_export(ext, tmp_path):
     the GUI died with a TypeError while the tests above -- which stop at
     export_kwargs -- all passed."""
     from openscad_cpp_evaluator import Evaluator
-    from belfryscad import exporters
+    from belfryscad import exporters, step_export
 
+    if ext == ".step" and step_export.find_freecad() is None:
+        pytest.skip("FreeCAD, which writes STEP, is not installed")
     src = tmp_path / "m.scad"
     src.write_text("square(10);" if ext in (".svg", ".pdf", ".dxf") else "cube(10);")
     ev = Evaluator()
