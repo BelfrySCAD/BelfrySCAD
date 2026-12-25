@@ -13,7 +13,7 @@ def _parse_args(argv):
     # The GUI opens each as its own tab, as OpenSCAD does; -o takes one.
     parser.add_argument("more_files", nargs="*", help=argparse.SUPPRESS)
     parser.add_argument("-o", "--output", metavar="FILE",
-                         help="Render FILE headlessly and export to this path (.stl/.obj/.3mf/.ply/.wrl/.x3d/.png); "
+                         help="Render FILE headlessly and export to this path (.stl/.obj/.3mf/.ply/.wrl/.x3d/.csg/.step/.png; .step needs FreeCAD installed); "
                               "no GUI window opens")
     parser.add_argument("-D", dest="defines", action="append", default=[], metavar="var=value",
                          help="Override a top-level variable (repeatable). Only applies together with -o")

@@ -32,7 +32,7 @@ def exportable(bodies):
     return [b for b in bodies if getattr(b, "role", "normal") != "background"]
 
 
-def export_model(path: str, geometry, **options) -> list:
+def export_model(path: str, geometry, step_wait=None, **options) -> list:
     """Write `geometry` to `path`; returns the warnings to surface.
 
     `geometry` is the opaque handle the evaluator stashes on itself as
@@ -53,7 +53,13 @@ def export_model(path: str, geometry, **options) -> list:
     Nothing here refuses to write: a deliberately open surface is a
     legitimate export, so problems come back as warnings for the caller to
     log.
+
+    `.step` is the one format the evaluator does not write: an installed
+    FreeCAD does (step_export.py), and `step_wait` is its `wait`.
     """
+    if path.lower().endswith(".step"):
+        from belfryscad.step_export import export_step
+        return export_step(path, geometry, wait=step_wait)
     from openscad_cpp_evaluator import export_model as _export_model
 
     return _export_model(path, geometry, **options)
@@ -75,7 +81,7 @@ def export_extensions() -> list:
     """The extensions export_model understands, dot-prefixed."""
     from openscad_cpp_evaluator import export_extensions as _exts
 
-    return _exts()
+    return _exts() + [".step"]
 
 
 def body_to_manifold(b):

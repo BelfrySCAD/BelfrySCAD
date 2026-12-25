@@ -142,7 +142,7 @@ Sanitising keeps `[A-Za-z0-9 _+.-]` and replaces every other character with one 
 ## Export
 
 **Export lives in openscad_cpp_evaluator, not here.** Every writer -- STL
-(binary/ASCII), OBJ, OFF, 3MF, PLY, VRML, X3D, POV-Ray, SVG, PDF and DXF -- and the whole
+(binary/ASCII), OBJ, OFF, 3MF, PLY, VRML, X3D, POV-Ray, SVG, PDF, DXF and CSG -- and the whole
 colour pipeline behind them now live in that package's `export.cpp`. This used to
 be ~400 lines of Python in `exporters.py` that the evaluator's own CLI never
 saw, and the two disagreed: the CLI wrote `cube(100); cube(100,
@@ -193,6 +193,28 @@ controls of its own. `export_kwargs()` turns the answers into the dict
 `--pdf-orientation`, `--pdf-no-scale` and `--pdf-grid`. An unknown key
 raises rather than being quietly dropped -- a misspelt `papersize` would
 otherwise print the wrong page size with nothing to explain it.
+
+### STEP, through FreeCAD
+
+`.step` is the one format the evaluator does not write. `step_export.py` hands the model as `.csg`
+(exact shapes, not a mesh) to an installed FreeCAD, run without its window, whose own OpenSCAD
+importer rebuilds it and saves STEP. OpenCASCADE is deliberately not bundled (#1173). The dialog
+lists STEP only when `find_freecad()` finds one; a typed `.step`, or `-o part.step`, always means
+STEP and says FreeCAD is missing. Nothing of the user's FreeCAD is touched: it gets configuration
+files of its own.
+
+- **`prepare` finishes what that importer does differently or not at all**: `hull()`, `minkowski()`,
+  `resize()`, `projection()`, twisted extrusions, and spheres and rounded offsets of fewer than 16
+  sides. It puts `simplify(0)`, which changes nothing, before each and exports `.csg` again, since
+  a simplify() is written as its finished mesh. These have flat faces, and a warning names them.
+- **`_SCRIPT` patches the importer (26.3) in memory**: parts are computed before their shape is
+  asked for, and polyhedra are built by FreeCAD's mesh converter instead of from loose triangles.
+- **The result is measured.** The STEP file is read back and its volume compared with the model's,
+  fine circles standing in for true ones. Off by more than 1%, or a failure, and the whole model is
+  sent again as one finished mesh, with a warning; wrong again, and the export fails and writes
+  nothing. The kernel does get touching parts wrong, silently.
+- It takes a second or two for a simple part and minutes for a dense mesh, so `write_export` shows
+  a Cancel dialog (`wait`, called while FreeCAD runs).
 
 ### The export options dialog
 
