@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.121.0" date="2026-12-24">
+      <description>
+        <p>The measuring tools snap to the center of a hole you click in, so you can check hole positions and spacing, and Edges and Faces reports a round hole's diameter</p>
+      </description>
+    </release>
     <release version="1.120.0" date="2026-12-23">
       <description>
         <p>A library can be imported as one object, lib = import("lib.scad"), so its names never clash with yours or another library's; methods on objects can refer to their object as self</p>
