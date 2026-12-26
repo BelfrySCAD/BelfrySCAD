@@ -69,7 +69,7 @@ BUILTIN_SIGNATURES: dict[str, str] = {
     "rotate_extrude": "rotate_extrude(angle=360, start=0 (180 with no angle), convexity, $fa, $fs, $fn)",
     "surface": "surface(file, center=false, invert=false, convexity=1)",
     "projection": "projection(cut=false, convexity) { ... }",
-    "import": ("import(file, convexity=1, layer, origin=[0,0], scale=1, "
+    "import": ("import(file, layer, convexity=1, origin=[0,0], scale=1, "
                "center=false, dpi=72, id, $fn, privates=false)"),
     "roof": "roof(method=\"voronoi\", convexity) { ... }",
     # flow / misc modules
