@@ -1199,6 +1199,13 @@ class TestStepOverBetweenFiles:
             "main.scad": "use <a.scad>\na();\nsphere(4);\n",
         }) == [11, 7, 3]
 
+    def test_out_of_a_function_to_the_library_that_called_it(self, tmp_path):
+        assert self._pauses(tmp_path, ("b.scad", 11), {
+            "b.scad": "\n" * 9 + "function g(x) =\n  let(q = x)\n  q + 1;\n",
+            "a.scad": "use <b.scad>\n\n\n\n\nfunction h(x) =\n  let(r = g(x))\n  let(s = r)\n  s;\n",
+            "main.scad": "use <a.scad>\n\nv = h(3);\ncube(v);\n",
+        }) == [11, 8, 4]
+
     def test_past_the_end_of_an_include(self, tmp_path):
         assert self._pauses(tmp_path, ("inc.scad", 6), {
             "inc.scad": "\n\n\n\n\ncube(1);\ncube(2);\n",
