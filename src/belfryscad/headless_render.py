@@ -13,6 +13,7 @@ own `create_context(standalone=True)` provides the GL context; no window,
 no QApplication (a QGuiApplication is enough -- QtGui, not QtWidgets).
 """
 
+import locale
 import math
 import os
 import sys
@@ -216,6 +217,9 @@ def _make_offscreen_renderer(opts: _RenderOptions):
     from belfryscad.engine.renderer import SceneRenderer
 
     app = QGuiApplication.instance() or QGuiApplication([sys.argv[0]])
+    # Qt has just switched the process to the desktop's number format, and where
+    # that writes 1.5 as "1,5" the parser would read 1.5 as 1.
+    locale.setlocale(locale.LC_NUMERIC, "C")
     try:
         ctx = moderngl.create_context(standalone=True, require=330)
     except Exception as first_error:
