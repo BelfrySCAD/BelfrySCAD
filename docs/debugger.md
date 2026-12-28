@@ -115,7 +115,7 @@ Continue is F12 rather than VS Code's F5, which is Preview, as in OpenSCAD (#884
 
 **Pause** — Pause execution at the currently executing line. (Continue and Pause share a single button that toggles based on state.)
 
-**Step Over** — Resume execution until code at this call stack level (or shallower, if the function returns) is on another line in the current file, or a breakpoint is reached. User-defined function calls at exactly `_step_depth + 1` (direct calls on the stepped-over line) emit `DebugSession.logged_value(display_name, value)`, routed through `MainWindow._on_debug_print_value` → `log_value_to_tab` → `tab.console.append_value`. This stores the original Python value for the console right-click viewer menu. Nested calls within those functions do not print.
+**Step Over** — Resume execution until code at this call stack level (or shallower, if the function returns) is on another line in the current file, or a breakpoint is reached. It also ends in another file where the code stepped over returns to it: the file that called this module or function, or the main file, also from the end of an `include`. A file that was only passed through is not stopped in: an `include` ahead, or a library that ran the child just left. User-defined function calls at exactly `_step_depth + 1` (direct calls on the stepped-over line) emit `DebugSession.logged_value(display_name, value)`, routed through `MainWindow._on_debug_print_value` → `log_value_to_tab` → `tab.console.append_value`. This stores the original Python value for the console right-click viewer menu. Nested calls within those functions do not print.
 
 **Step Into** — Resume execution until code is on another line or in another file, at any call stack level, or a breakpoint is reached.
 

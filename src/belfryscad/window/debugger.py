@@ -244,6 +244,7 @@ class DebugSession(QObject):
         self._step_line = 0
         self._step_depth = 0
         self._step_origin = ""
+        self._step_caller = None
         self._step_to_child_targets = set()
         self._stopped = False
         self._pause_requested = False
@@ -310,11 +311,15 @@ class DebugSession(QObject):
             step = self._step_cmd
             step_hit = False
             if step == "over":
-                step_hit = (
-                    depth <= self._step_depth
-                    and resolved_origin == self._step_origin
-                    and line != self._step_line
-                    and not expr_level
+                step_hit = depth <= self._step_depth and not expr_level and (
+                    line != self._step_line
+                    if resolved_origin == self._step_origin
+                    # Into another file only where the code stepped over
+                    # returns to it: its caller's, or the main file. Any
+                    # other was only passed through -- an include ahead, or
+                    # a library that ran the child just left.
+                    else (depth < self._step_depth and resolved_origin == self._step_caller)
+                    or ((depth < self._step_depth or depth == 0) and resolved_origin == _current)
                 )
             elif step == "into":
                 step_hit = (
@@ -377,6 +382,11 @@ class DebugSession(QObject):
                 self._step_line = line
                 self._step_depth = depth
                 self._step_origin = resolved_origin
+                # The file of the call that runs this code. None in a child
+                # block, whose innermost frame is the module that ran it.
+                _, _, call_pos, decl_pos = call_stack[-1] if call_stack else (None,) * 4
+                in_child = decl_pos is None or _resolve(decl_pos.origin) != resolved_origin
+                self._step_caller = None if in_child or call_pos is None else _resolve(call_pos.origin)
             elif cmd == "step_to_child":
                 self._step_cmd = "to_child"
                 self._step_line = line

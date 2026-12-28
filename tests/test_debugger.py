@@ -13,6 +13,7 @@ Evaluator::checkDebug()'s own doc comment in evaluator.hpp. Tests that
 asserted on that finer granularity are adjusted or removed below, with a
 comment at each one explaining what changed and why -- not silently dropped.
 """
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -1161,3 +1162,72 @@ def test_debug_shortcut_labels_match_their_bindings():
     meta = _key_label("restart")
     assert ctrl != meta
     assert ctrl.endswith("F11") and meta.endswith("F12")
+
+
+class TestStepOverBetweenFiles:
+    """Step Over leaves a module, or an include, for the file it came from,
+    and does not walk into a file that was only stepped over."""
+
+    def _pauses(self, tmp_path, start, files):
+        """The lines paused at from `start` = (file, line) on, stepping over
+        each. Each test gives every statement a line number of its own."""
+        for name, text in files.items():
+            (tmp_path / name).write_text(text)
+        main = str(tmp_path / "main.scad")
+        started = []
+
+        def on_pause(line):
+            if line == start[1]:
+                started.append(line)
+            return "step_over" if started else "continue"
+
+        lines, count = _run_debug_session(
+            main, on_pause, breakpoints={os.path.realpath(tmp_path / start[0]): {start[1]}})
+        assert count is not None and count >= 0
+        return lines[lines.index(start[1]):]
+
+    def test_out_of_a_used_module(self, tmp_path):
+        assert self._pauses(tmp_path, ("lib.scad", 6), {
+            "lib.scad": "\n\n\n\nmodule inner(n) {\n  cube(n);\n  cube(n+1);\n}\n",
+            "main.scad": "use <lib.scad>\ninner(3);\nsphere(4);\n",
+        }) == [6, 7, 3]
+
+    def test_out_of_a_module_to_the_library_that_called_it(self, tmp_path):
+        assert self._pauses(tmp_path, ("b.scad", 11), {
+            "b.scad": "\n" * 9 + "module b() {\n  cube(1);\n}\n",
+            "a.scad": "use <b.scad>\n\n\n\nmodule a() {\n  b();\n  cube(2);\n}\n",
+            "main.scad": "use <a.scad>\na();\nsphere(4);\n",
+        }) == [11, 7, 3]
+
+    def test_out_of_a_function_to_the_library_that_called_it(self, tmp_path):
+        assert self._pauses(tmp_path, ("b.scad", 11), {
+            "b.scad": "\n" * 9 + "function g(x) =\n  let(q = x)\n  q + 1;\n",
+            "a.scad": "use <b.scad>\n\n\n\n\nfunction h(x) =\n  let(r = g(x))\n  let(s = r)\n  s;\n",
+            "main.scad": "use <a.scad>\n\nv = h(3);\ncube(v);\n",
+        }) == [11, 8, 4]
+
+    def test_past_the_end_of_an_include(self, tmp_path):
+        assert self._pauses(tmp_path, ("inc.scad", 6), {
+            "inc.scad": "\n\n\n\n\ncube(1);\ncube(2);\n",
+            "main.scad": "include <inc.scad>\nsphere(4);\n",
+        }) == [6, 7, 2]
+
+    def test_an_include_ahead_is_stepped_over(self, tmp_path):
+        assert self._pauses(tmp_path, ("main.scad", 1), {
+            "inc.scad": "\n\n\n\n\ncube(1);\n",
+            "main.scad": "cube(3);\ninclude <inc.scad>\nsphere(4);\n",
+        }) == [1, 3]
+
+    def test_a_child_does_not_lead_into_the_library_that_ran_it(self, tmp_path):
+        assert self._pauses(tmp_path, ("main.scad", 3), {
+            "lib.scad": "\n" * 9 + "module inner() {\n  union() children();\n}\n"
+                        "module outer() {\n  inner() children();\n  cube(1);\n}\n",
+            "main.scad": "use <lib.scad>\nouter()\n  cube(7);\nsphere(4);\n",
+        }) == [3, 4]
+
+    def test_nor_does_a_module_called_as_a_child(self, tmp_path):
+        assert self._pauses(tmp_path, ("main.scad", 2), {
+            "lib.scad": "\n" * 9 + "module inner() {\n  union() children();\n}\n"
+                        "module outer() {\n  inner() children();\n  cube(1);\n}\n",
+            "main.scad": "use <lib.scad>\nmodule mine() cube(7);\nouter()\n  mine();\nsphere(5);\n",
+        }) == [2, 5]
