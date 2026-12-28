@@ -145,14 +145,15 @@ class TestGeometryStatementStops:
 # ---------------------------------------------------------------------------
 
 class TestTernaryStops:
-    def test_ternary_has_statement_level_stop(self):
-        """Ternary condition should produce a statement-level debug stop."""
+    def test_ternary_on_its_statements_line_is_no_second_stop(self):
+        """The assignment has already stopped on the line; stopping again
+        there made a breakpoint hit twice per execution."""
         _, _, stops = _run_with_debug("a = true ? 1 : 2;\n")
-        # Line 1: assignment stop + ternary stop (both statement-level)
-        stmt = _stmt_stops(stops)
-        stmt_on_line1 = [s for s in stmt if s["line"] == 1]
-        # At least 2: the assignment itself and the ternary condition
-        assert len(stmt_on_line1) >= 2
+        assert [s["line"] for s in _stmt_stops(stops)] == [1]
+
+    def test_ternary_on_its_own_line_is_a_statement_level_stop(self):
+        _, _, stops = _run_with_debug("a =\n    true ? 1 : 2;\n")
+        assert [s["line"] for s in _stmt_stops(stops)] == [1, 2]
 
 
 # ---------------------------------------------------------------------------

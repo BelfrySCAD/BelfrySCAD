@@ -64,7 +64,7 @@ The evaluator builds each frame's locals at a stop (`buildDebugFrames`): a frame
 **Where the debugger stops.** All script code runs compiled; the compiler marks each instruction where a stop begins, and the VM calls the hook there, once per line per frame (a repeat on the same line is collapsed unless a loop came round). Statement-level stops (`expr_level=False`), which every step command can end on:
 - every statement in a statement list (top level, module/if/for/let bodies), and each assignment of a `let`;
 - a user function's body entry (so Step Into lands in every function body) and its call sites: a call to a user function, a function literal or a function value, but not a builtin;
-- expression-form `echo(…) body` and `assert(…) body`, and a ternary `?:`;
+- expression-form `echo(…) body` and `assert(…) body`, and a ternary `?:` on another line than its statement's;
 - in a list comprehension: each `let` assignment, each `for` variable binding per value, a C-style `for`'s inits, each body entry and its increments, and each `if`/`if-else`.
 
 Expression-level stops (`expr_level=True`), which the step commands skip (only Pause and forced stops end there): the first statement of a module-level `if`/`else` branch taken, and of each `for`/`intersection_for` iteration. The interpreter's other expression-level stops (ternary branch, list-comprehension body and element, `each`) went with it.
