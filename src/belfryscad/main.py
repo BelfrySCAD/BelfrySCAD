@@ -1,4 +1,5 @@
 import argparse
+import locale
 import os
 import sys
 import threading
@@ -316,6 +317,9 @@ def _run_gui(initial_files: list[str], no_save_prompts: bool = False,
     QSurfaceFormat.setDefaultFormat(fmt)
 
     app = BelfrySCADApp(sys.argv)
+    # Qt has just switched the process to the desktop's number format, and where
+    # that writes 1.5 as "1,5" the parser would read 1.5 as 1.
+    locale.setlocale(locale.LC_NUMERIC, "C")
     app.setApplicationName("BelfrySCAD")
     # Wayland's app_id: how the desktop finds our .desktop file, and with it
     # the name and icon in the dock and window switcher. Unset, Qt falls back
