@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.124.0" date="2026-12-28">
+      <description>
+        <p>Folds polyhedron() faces that are not flat the way OpenSCAD does, and lets ranges be compared with &lt; and &gt;</p>
+      </description>
+    </release>
     <release version="1.123.0" date="2026-12-28">
       <description>
         <p>Fixes hangs, crashes and wrong shapes from roof(), alpha_wrap(), 3D offset() and other tools on difficult models, lets mesh_repair() close holes of any size, and makes the debugger's Step Over stop where it should</p>

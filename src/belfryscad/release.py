@@ -6,5 +6,5 @@ version it belongs to, in the release's own bump commit (see CLAUDE.md's
 Versioning). test_release.py fails when pyproject.toml's version moves on
 without VERSION, so the date cannot be left behind silently.
 """
-VERSION = "1.123.0"
+VERSION = "1.124.0"
 DATE = "2026-12-28"
