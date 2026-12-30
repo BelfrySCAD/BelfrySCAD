@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.125.1" date="2026-12-30">
+      <description>
+        <p>Fixes a crash on polyhedron() faces that are almost infinitely thin, and stray far-off corners from 3D offset()</p>
+      </description>
+    </release>
     <release version="1.125.0" date="2026-12-29">
       <description>
         <p>Shows each tab's own model when you switch to it, and gives the Welcome window a taskbar button on Windows</p>
