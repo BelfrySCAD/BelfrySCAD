@@ -47,8 +47,10 @@ w.open_file_by_path(path, mode="render")
 spin(2.5)
 out["save_then_render"] = renders[:]
 out["picked_up_save"] = w._current_tab().editor.toPlainText().endswith("// saved\\n")
-# Without a mode, switching to an open file renders nothing, as before.
+# Without a mode, switching to a file already previewed renders nothing.
+# (The stub above does not say so, as the real _render does.)
 renders.clear()
+w._current_tab().previewed = True
 w.open_file_by_path(path)
 spin(0.5)
 out["no_mode"] = renders[:]

@@ -180,7 +180,11 @@ script = w._current_editor().toPlainText()
 first.setPlainText("")
 first.verticalScrollBar().setValue(0)
 renders = []
-MainWindow._render = lambda self, *a, **k: renders.append(k.get("preview", True))
+def fake_render(self, *a, **k):            # as the real one: an empty tab renders nothing
+    if self._current_editor().toPlainText().strip():
+        self._current_tab().previewed = True
+        renders.append(k.get("preview", True))
+MainWindow._render = fake_render
 w._play_demo()                             # plays the tab in front
 w._demo_player.set_speed(4)
 t0 = time.monotonic()
