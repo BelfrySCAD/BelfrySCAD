@@ -5,6 +5,24 @@ Parse + evaluate runs in a background `QThread`. Two helper classes in `main_win
 - **`_RenderWorker(QObject)`** — moved to the worker thread via `moveToThread`; does the parse/evaluate work; emits `logged`, `parse_errored`, `finished`, `done`
 - **`_RenderCallback(QObject)`** — stays in the main thread; `@Slot` methods receive worker signals; Qt auto-detects the cross-thread boundary (`QueuedConnection`), so callbacks run on the main thread
 
+## A model per tab
+
+Each tab keeps what it last drew (`FileTab.model`, a `_TabModel`: bodies, export
+geometry, preview or render, camera, measurements), so switching back to it shows
+that at once with no render (#1292). `_show_current_model` runs on the user's own
+switches only: a tab click, Next/Previous Tab, closing a tab, opening a file that
+is already open, a demo's `@tab`. It is not on `currentChanged`, because the
+debugger, the AI and Go to Definition also bring tabs forward, and what they are
+about is the model on screen.
+
+- `FileTab.previewed` False (never tried, reloaded from disk, an include changed,
+  model dropped, or its preview cut short by another tab's) previews the tab on the
+  switch, if **Render a file when it is opened** is on. A preview that failed or
+  that the user cancelled is not retried.
+- Such a preview that draws nothing, as a library's, leaves the screen as it was.
+- A switch during a render does not cancel it: the tab shows once it lands.
+- The last `_MAX_MODELS` (4) tabs drawn or shown keep their models.
+
 ## Camera framing
 
 Only a tab newly loaded from a file re-fits the camera to the result

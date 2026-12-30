@@ -553,11 +553,12 @@ class DemoPlayer(QObject):
     def _do_tab(self, n):
         if n <= self._win._tabs.count():
             self._win._tabs.setCurrentIndex(n - 1)
+            self._win._show_current_model()
             self._editor = self._win._current_editor()
             self._cursor = self._editor.textCursor()
         else:
             self._win.log(f"Demo: there is no tab {n}; staying on this one.")
-        self._schedule(300)
+        self._wait_render(lambda: self._schedule(300))
 
     def _do_scroll(self, line, ms):
         self._scroll_bar(self._editor.verticalScrollBar(), line - 1, ms)

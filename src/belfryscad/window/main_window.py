@@ -12,6 +12,7 @@ from PySide6.QtCore import (Qt, QProcess, QSize, QSettings, QThread, QObject, QT
                             Signal, Slot)
 from belfryscad.settings import app_settings, backups_dir
 import copy
+from dataclasses import dataclass, field
 import os
 import tempfile
 import threading
@@ -455,6 +456,19 @@ class _GizmoCmd(QUndoCommand):
         self._restore(self._new_node_start)
 
 
+@dataclass
+class _TabModel:
+    """A tab's last render, and the view of it the user left."""
+    bodies: list
+    id_to_node: dict
+    geometry: object        # C++-side handle for Export
+    is_preview: bool
+    csg_tree: object
+    camera: dict | None = None
+    bounds: tuple | None = None
+    measurements: list = field(default_factory=list)
+
+
 class FileTab(QWidget):
     """Per-editor-tab widget: holds only the CodeEditor and per-file metadata."""
 
@@ -495,6 +509,12 @@ class FileTab(QWidget):
         # None until this tab has rendered once; the Export dialog then
         # falls back to the file's own basename.
         self.export_name = None
+        #: What this tab last drew, as a _TabModel: shown again when the user
+        #: switches back to it (#1292). None if nothing, or if dropped.
+        self.model = None
+        #: Whether `model` is up to date enough not to preview on a switch:
+        #: tried since the file was opened or changed on disk, drawn or not.
+        self.previewed = False
         self.is_modified = False
         # This tab's crash backup, once a modified buffer has been rendered
         # (MainWindow._save_backup); removed when the tab closes.
@@ -1312,6 +1332,13 @@ class MainWindow(QMainWindow):
         self._geometry_is_preview: bool = True
         #: (render id, callable) to run once that render lands -- _render_then.
         self._after_render = None
+        #: The tabs holding a `model`, latest drawn or shown last.
+        self._model_tabs: list = []
+        #: The render a tab switch started: one that draws nothing leaves
+        #: the screen alone (a library has no model to show).
+        self._switch_render_id: int = -1
+        #: The tab switched to during a render, to show once that lands.
+        self._show_when_done = None
         self._demo_player = None
         self._demo_recorder = None
         self._render_jobs: list = []  # (worker, callback, thread) kept alive until thread.finished
@@ -1552,6 +1579,11 @@ class MainWindow(QMainWindow):
         self._tabs.setMovable(True)
         self._tabs.tabCloseRequested.connect(self._close_tab)
         self._tabs.currentChanged.connect(self._tab_changed)
+        # A click, not currentChanged: the debugger, the AI and Go to
+        # Definition bring tabs forward too, and must not swap the model.
+        # Later, since the click is reported before the tab changes.
+        self._tabs.tab_bar.tabBarClicked.connect(
+            lambda _i: QTimer.singleShot(0, self._show_current_model))
         self._tab_bar_toolbar.addWidget(self._tabs.tab_bar)
 
         self._editor_dock = QDockWidget("Editor", self)
@@ -2702,10 +2734,12 @@ class MainWindow(QMainWindow):
             if tab.file_path:
                 get_document_manager().unregister(tab.file_path, tab.editor)
             self._undo_group.removeStack(tab.undo_stack)
+            self._drop_model(tab)
         self._tabs.removeTab(index)
         self._refresh_watched_files()
         if self._tabs.count() == 0 and confirm:
             self._new_document()
+        self._show_current_model()
 
     def _close_current_tab(self):
         self._close_tab(self._tabs.currentIndex())
@@ -3036,6 +3070,8 @@ class MainWindow(QMainWindow):
                 self._tabs.setCurrentIndex(i)
                 if mode:
                     self._render_from_command_line(tab, mode)
+                elif render:
+                    self._show_current_model()
                 return
         # Use in-memory text if another window has unsaved changes to this file
         in_memory = get_document_manager().get_current_text(resolved)
@@ -3328,6 +3364,10 @@ class MainWindow(QMainWindow):
         changed_deps = [p for p in paths if p in self._dep_owners]
         if changed_deps:
             self._dep_cache.clear()
+            for i in range(self._tabs.count()):
+                tab = self._tabs.widget(i)
+                if any(tab.file_path in self._dep_owners[dep] for dep in changed_deps):
+                    tab.previewed = False
             for dep in changed_deps:
                 if current_path in self._dep_owners[dep]:
                     self.log(f"{Path(dep).name} changed on disk.")
@@ -3411,6 +3451,7 @@ class MainWindow(QMainWindow):
 
         tab.is_modified = False
         tab._disk_text = text
+        tab.previewed = False       # preview it on the next switch to it
         idx = self._tabs.indexOf(tab)
         if idx >= 0:
             self._sync_tab_label(idx, tab)
@@ -3492,6 +3533,7 @@ class MainWindow(QMainWindow):
         came from. Leaving it up would mean measuring, exporting or
         selecting against a model with no source behind it any more.
         """
+        self._keep_view()
         self._bodies = []
         self._geometry = None   # C++-side handle for Export; see _on_render_done
         self._rendered_tab = None
@@ -4054,6 +4096,79 @@ class MainWindow(QMainWindow):
             self._viewport.update()
         return changed
 
+    _CAMERA_VIEW = ("azimuth", "elevation", "roll", "distance", "target", "fov")
+    #: How many tabs' models are held. ponytail: a count, not a size, so four
+    #: huge models are all held; weigh them if memory complaints come in.
+    _MAX_MODELS = 4
+
+    def _keep_view(self):
+        """Note how the user left the model on screen, for its tab."""
+        tab = self._rendered_tab
+        if tab is None or tab.model is None:
+            return
+        vp = self._viewport
+        cam = vp._renderer.camera
+        tab.model.camera = {k: copy.copy(getattr(cam, k)) for k in self._CAMERA_VIEW}
+        tab.model.bounds = (vp._last_bb_min, vp._last_bb_max)
+        tab.model.measurements = self._measurements
+
+    def _restore_camera(self, model):
+        for k, v in (model.camera or {}).items():
+            setattr(self._viewport._renderer.camera, k, copy.copy(v))
+
+    def _hold_model(self, tab):
+        """`tab`'s model is the latest; drop the oldest beyond the limit."""
+        self._model_tabs = [t for t in self._model_tabs if t is not tab] + [tab]
+        while len(self._model_tabs) > self._MAX_MODELS:
+            self._drop_model(self._model_tabs[0])
+
+    def _drop_model(self, tab):
+        self._model_tabs = [t for t in self._model_tabs if t is not tab]
+        tab.model = None
+        tab.previewed = False
+
+    def _show_current_model(self):
+        """The user switched tabs: show the current one's model (#1292), as
+        it was left, previewing it if it never was or its file has changed.
+        A tab whose preview draws nothing leaves the screen as it is."""
+        tab = self._current_tab()
+        if (tab is None or self._debug_session is not None or self._after_render is not None
+                or self._animate_pane.is_playing()):
+            return
+        self._show_when_done = tab if self._render_jobs else None
+        if tab is not self._rendered_tab and tab.model is not None:
+            self._show_model(tab)
+        if tab.previewed or self._render_jobs:
+            return
+        # Only what a file opening would preview: not a demo script or a
+        # .scadtest, nor anything with that preference off (#554).
+        if not tab.editor.toPlainText().strip():
+            self._render(tab)               # which clears the viewport
+        elif (load_preference("render/onOpen", bool) and not getattr(tab, "is_demo", False)
+                and str(tab.file_path or ".scad").lower().endswith(".scad")):
+            self._switch_render_id = self._render_id + 1
+            self._render(tab, reframe=tab.model is None)
+
+    def _show_model(self, tab):
+        self._keep_view()
+        model = tab.model
+        self._rendered_tab = tab
+        self.id_to_node = model.id_to_node
+        self._geometry = model.geometry
+        self._geometry_is_preview = model.is_preview
+        self._last_csg_tree = model.csg_tree
+        self._gizmo_followup = None
+        self._bodies = model.bodies
+        self._viewport.load_geometry(model.bodies)
+        self._viewport.set_selection(None)
+        self._restore_camera(model)
+        if model.bounds is not None and model.bounds[0] is not None:
+            self._viewport.frame_scene(*model.bounds, reframe=False)
+        self._measurements = model.measurements
+        self._viewport.set_measurements(self._measurements)
+        self._update_measure_actions_enabled()
+        self._hold_model(tab)
+
     def _needs_render(self) -> bool:
         """Whether Export has to render first: nothing is rendered, or what
         is on screen is a Preview, whose `$preview` branches and `#`/`%`
@@ -4087,8 +4202,15 @@ class MainWindow(QMainWindow):
             tab = self._current_tab()
         if not tab:
             return
-        if self._demo_recorder is not None:
+        by_switch = self._switch_render_id == self._render_id + 1
+        if self._demo_recorder is not None and not by_switch:
             self._demo_recorder.note_render(preview)
+        if self._render_busy() and not self._render_cancel.is_set():
+            # Cut short by this one, not by the user: its tab still wants a
+            # preview, on the next switch to it.
+            cut = self._render_jobs[-1][1]
+            if not cut._landed:
+                cut._file_tab.previewed = False
         source = tab.editor.toPlainText()
         if not source.strip():
             # Nothing to draw, so draw nothing, as OpenSCAD does (#1108:
@@ -4108,6 +4230,8 @@ class MainWindow(QMainWindow):
         self._render_id += 1
         render_id = self._render_id
         self._render_is_preview = preview
+        tab.previewed = True
+        self._keep_view()
         # Recorded by id rather than as a plain flag: renders overlap (an
         # animation frame can start before the last one finished), and only
         # the render that asked for it should move the camera.
@@ -4115,7 +4239,7 @@ class MainWindow(QMainWindow):
             self._reframe_render_id = render_id
         tab.editor.clear_errors()
         self._console.clear()
-        if self._measurements:
+        if self._measurements and not by_switch:
             # After the console clear, or the note is wiped by it. Anchored
             # to world points on the geometry being replaced: a measurement
             # that survived would keep drawing a confident number against a
@@ -4176,6 +4300,7 @@ class MainWindow(QMainWindow):
                 # doc comments) -- resume a step deferred by animation
                 # playback while this one was in flight, if any.
                 self._animate_pane.resume_deferred_advance()
+                self._show_after_render()
 
         # callback lives in the main thread; Qt auto-uses QueuedConnection for all
         # of these cross-thread connections, so all slots run on the main thread.
@@ -4240,11 +4365,20 @@ class MainWindow(QMainWindow):
                         geometry=None, export_name=None):
         if render_id != self._render_id:
             return  # superseded by a later render; discard
+        if not bodies and render_id == self._switch_render_id:
+            return  # a library, say: nothing to show in place of what is
         # The script's final $export_name, already sanitised, kept per tab
         # so switching tabs offers the right default.
         if export_name:
             file_tab.export_name = export_name
 
+        if file_tab is not self._rendered_tab:
+            self._keep_view()
+            if file_tab.model is not None:
+                self._restore_camera(file_tab.model)
+            if self._measurements:          # of the model being replaced
+                self._measurements = []
+                self._viewport.set_measurements([])
         self._rendered_tab = file_tab
         self.id_to_node = id_to_node
         self._gizmo_followup = None
@@ -4261,6 +4395,11 @@ class MainWindow(QMainWindow):
                 self.log("Objects with the % modifier are hidden in Render. "
                          "Use Preview (F5) to see them.")
             bodies = as_rendered(bodies)
+        self._drop_model(file_tab)
+        file_tab.previewed = True
+        if bodies and self._tabs.indexOf(file_tab) >= 0:    # not closed meanwhile
+            file_tab.model = _TabModel(bodies, id_to_node, geometry, self._geometry_is_preview, csg_tree)
+            self._hold_model(file_tab)
         self._last_csg_tree = csg_tree
         self._last_profile_result = profile_result
         if profile_result is not None:
@@ -4353,6 +4492,13 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 self.log(f"Frame dump error: {e}")
             self._animate_pane.advance_frame()
+
+    def _show_after_render(self):
+        """Show the tab the user switched to while this render ran, unless
+        they have moved on or another render has started."""
+        tab, self._show_when_done = self._show_when_done, None
+        if tab is not None and tab is self._current_tab():
+            self._show_current_model()
 
     def _check_validity(self):
         """Design > Check Validity: the AI's geometry check, to the console.
@@ -4877,6 +5023,7 @@ class MainWindow(QMainWindow):
         n = self._tabs.count()
         if n > 1:
             self._tabs.setCurrentIndex((self._tabs.currentIndex() + step) % n)
+            self._show_current_model()
 
     def _convert_tabs_to_spaces(self):
         """Every tab to spaces, out to the next indent stop (OpenSCAD's
@@ -6837,6 +6984,8 @@ class MainWindow(QMainWindow):
         # nanobind to free the objects during interpreter shutdown.
         self._bodies = []
         self._geometry = None   # C++-side handle for Export; see _on_render_done
+        for tab in self._model_tabs:
+            tab.model = None
         self._viewport.load_geometry([])
         super().closeEvent(event)
 
