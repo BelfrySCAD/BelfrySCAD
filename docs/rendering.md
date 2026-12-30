@@ -19,7 +19,11 @@ about is the model on screen.
   model dropped, or its preview cut short by another tab's) previews the tab on the
   switch, if **Render a file when it is opened** is on. A preview that failed or
   that the user cancelled is not retried.
-- Such a preview that draws nothing, as a library's, leaves the screen as it was.
+- A tab whose last preview drew nothing (a library, or a script that failed or was
+  cancelled and has no earlier model) gets an empty view, and the console says why.
+  Unless the model on screen uses, includes or imports its file (`_uses`, from the
+  same `_deps_of` scan that Automatic Reload polls): then the model stays, since
+  seeing it is what the library's code is open for.
 - A switch during a render does not cancel it: the tab shows once it lands.
 - The last `_MAX_MODELS` (4) tabs drawn or shown keep their models.
 
