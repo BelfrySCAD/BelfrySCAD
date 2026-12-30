@@ -16,6 +16,7 @@ window, and nothing here needs the user's answer before carrying on.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, Qt, QUrl
@@ -85,10 +86,11 @@ class WelcomeDialog(QDialog):
 
     def __init__(self, window, recents: list[str], examples: list[tuple[str, list[Path]]],
                  startup: bool = False):
-        # Parented to the main window even at startup, while that is still
-        # hidden: on macOS that keeps its menu bar, and so Quit and the other
-        # shortcuts, working while this is the only window up.
-        super().__init__(window)
+        # At startup the main window is still hidden. On macOS it owns this one
+        # even then, which keeps its menu bar, and so Quit and the other
+        # shortcuts, working while this is the only window up. Elsewhere it
+        # must not: Windows gives an owned window no taskbar button (#1295).
+        super().__init__(None if startup and sys.platform != "darwin" else window)
         self._window = window
         self._startup = startup
         self.setWindowTitle("Welcome to BelfrySCAD")
