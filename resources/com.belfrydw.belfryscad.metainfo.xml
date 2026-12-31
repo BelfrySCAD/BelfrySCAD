@@ -90,6 +90,11 @@
   </supports>
 
   <releases>
+    <release version="1.125.2" date="2026-12-30">
+      <description>
+        <p>Empties the 3D view when you switch to a tab that draws nothing, unless the model on screen uses that file</p>
+      </description>
+    </release>
     <release version="1.125.1" date="2026-12-30">
       <description>
         <p>Fixes a crash on polyhedron() faces that are almost infinitely thin, and stray far-off corners from 3D offset()</p>
