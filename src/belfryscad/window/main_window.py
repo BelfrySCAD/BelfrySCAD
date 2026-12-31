@@ -3245,12 +3245,20 @@ class MainWindow(QMainWindow):
         from belfryscad.scad_deps import scan_dependencies
         text = tab.editor.toPlainText()
         key = hash(text)
-        cached = self._dep_cache.get(tab.file_path)
+        path = tab.file_path or tab.resolve_near or ""        # "": not saved yet
+        cached = self._dep_cache.get(path)
         if cached and cached[0] == key:
             return cached[1]
-        deps = scan_dependencies(tab.file_path, text)[1:]     # [0] is the tab's own file
-        self._dep_cache[tab.file_path] = (key, deps)
+        deps = scan_dependencies(path, text)[1:]     # [0] is the tab's own file
+        self._dep_cache[path] = (key, deps)
         return deps
+
+    def _uses(self, tab, other) -> bool:
+        """Whether `tab` uses, includes or imports the file of `other`."""
+        if tab is None or not other.file_path:
+            return False
+        path = os.path.realpath(other.file_path)
+        return any(os.path.realpath(dep) == path for dep in self._deps_of(tab))
 
     @staticmethod
     def _stamp(path: str) -> tuple[int, int] | None:
@@ -4127,10 +4135,11 @@ class MainWindow(QMainWindow):
         tab.model = None
         tab.previewed = False
 
-    def _show_current_model(self):
+    def _show_current_model(self, just_rendered=False):
         """The user switched tabs: show the current one's model (#1292), as
         it was left, previewing it if it never was or its file has changed.
-        A tab whose preview draws nothing leaves the screen as it is."""
+        A tab whose preview drew nothing, a library say, gets an empty view,
+        unless the model on screen uses it: that is what its code is for."""
         tab = self._current_tab()
         if (tab is None or self._debug_session is not None or self._after_render is not None
                 or self._animate_pane.is_playing()):
@@ -4138,7 +4147,14 @@ class MainWindow(QMainWindow):
         self._show_when_done = tab if self._render_jobs else None
         if tab is not self._rendered_tab and tab.model is not None:
             self._show_model(tab)
-        if tab.previewed or self._render_jobs:
+        if self._render_jobs:
+            return
+        if tab.previewed:
+            if (tab.model is None and self._bodies and tab is not self._rendered_tab
+                    and not self._uses(self._rendered_tab, tab)):
+                self._clear_viewport()
+                if not just_rendered:       # which said so itself
+                    self.log("Nothing to show: the last preview of this tab drew nothing.")
             return
         # Only what a file opening would preview: not a demo script or a
         # .scadtest, nor anything with that preference off (#554).
@@ -4148,6 +4164,7 @@ class MainWindow(QMainWindow):
                 and str(tab.file_path or ".scad").lower().endswith(".scad")):
             self._switch_render_id = self._render_id + 1
             self._render(tab, reframe=tab.model is None)
+            self._show_when_done = tab      # it may draw nothing
 
     def _show_model(self, tab):
         self._keep_view()
@@ -4300,7 +4317,7 @@ class MainWindow(QMainWindow):
                 # doc comments) -- resume a step deferred by animation
                 # playback while this one was in flight, if any.
                 self._animate_pane.resume_deferred_advance()
-                self._show_after_render()
+                self._show_after_render(job[1]._file_tab)
 
         # callback lives in the main thread; Qt auto-uses QueuedConnection for all
         # of these cross-thread connections, so all slots run on the main thread.
@@ -4366,7 +4383,7 @@ class MainWindow(QMainWindow):
         if render_id != self._render_id:
             return  # superseded by a later render; discard
         if not bodies and render_id == self._switch_render_id:
-            return  # a library, say: nothing to show in place of what is
+            return  # a library, say: see _show_current_model, which is next
         # The script's final $export_name, already sanitised, kept per tab
         # so switching tabs offers the right default.
         if export_name:
@@ -4493,12 +4510,12 @@ class MainWindow(QMainWindow):
                 self.log(f"Frame dump error: {e}")
             self._animate_pane.advance_frame()
 
-    def _show_after_render(self):
+    def _show_after_render(self, rendered):
         """Show the tab the user switched to while this render ran, unless
         they have moved on or another render has started."""
         tab, self._show_when_done = self._show_when_done, None
         if tab is not None and tab is self._current_tab():
-            self._show_current_model()
+            self._show_current_model(just_rendered=tab is rendered)
 
     def _check_validity(self):
         """Design > Check Validity: the AI's geometry check, to the console.
